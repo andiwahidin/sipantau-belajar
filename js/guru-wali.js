@@ -837,15 +837,50 @@ async function runWaliAIAnalysis(forceRefresh = true) {
     outBox.innerHTML = `<p class="text-indigo-600 dark:text-indigo-400 font-bold animate-pulse">🤖 Sedang menganalisis grafik perkembangan lintas semester & profil kompetensi siswa...</p>`;
 
     try {
-        const { data, error } = await db.functions.invoke('ai-advisor', {
-            body: {
-                teacher_id: currentUser.id,
-                student_summary: summary
-            }
-        });
+        let data = null;
+        let handledByExpress = false;
 
-        if (error || !data?.success) {
-            throw new Error(data?.error || error?.message || 'Gagal terhubung ke layanan AI.');
+        if (typeof guruChatIsStaticHost === 'undefined' || guruChatIsStaticHost !== true) {
+            try {
+                const res = await fetch('/api/gemini/wali-analysis', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    body: JSON.stringify({
+                        teacherId: currentUser.id,
+                        studentSummary: summary
+                    })
+                });
+                const ct = (res.headers.get('content-type') || '').toLowerCase();
+                const isExplicitStatic = res.status === 404 || res.status === 405 || res.status === 501 || ct.includes('text/html');
+                if (!isExplicitStatic) {
+                    const json = await res.json().catch(() => ({}));
+                    handledByExpress = true;
+                    if (!res.ok || !json?.success) {
+                        throw new Error(json?.error || `Gagal analisis AI (HTTP ${res.status}).`);
+                    }
+                    data = json;
+                }
+            } catch (expressErr) {
+                if (handledByExpress) throw expressErr;
+            }
+        }
+
+        if (!handledByExpress) {
+            const { data: edgeData, error } = await db.functions.invoke('ai-advisor', {
+                body: {
+                    teacher_id: currentUser.id,
+                    student_summary: summary
+                }
+            });
+
+            if (error || !edgeData?.success) {
+                const realErr = typeof extractSupabaseEdgeErrorMessage === 'function'
+                    ? await extractSupabaseEdgeErrorMessage(edgeData, error, 'Gagal terhubung ke layanan AI.')
+                    : (edgeData?.error || error?.message || 'Gagal terhubung ke layanan AI.');
+                throw new Error(realErr);
+            }
+            data = edgeData;
         }
 
         waliCurrentAIAnalysisText = data.analysis;

@@ -178,7 +178,7 @@ async function generateContentWithRetry(ai, params, maxAttempts = 3) {
   throw lastErr;
 }
 
-async function discoverAvailableGeminiModel(ai) {
+async function discoverAvailableGeminiModels(ai) {
   try {
     const pager = await ai.models.list();
     const usable = [];
@@ -188,26 +188,254 @@ async function discoverAvailableGeminiModel(ai) {
         : (Array.isArray(m?.supportedGenerationMethods) ? m.supportedGenerationMethods : []);
       if (actions.length && !actions.includes('generateContent')) continue;
       const name = String(m?.name || '').replace(/^models\//, '');
-      if (name.startsWith('gemini-') && !/(1\.0|1\.5|2\.0|embedding|tts|imagen|veo|aqa|vision|image|audio|live)/i.test(name)) {
+      if (name.startsWith('gemini-') && !/(1\.0|1\.5|embedding|tts|imagen|veo|aqa|vision|image|audio|live|robotics|computer-use)/i.test(name)) {
         usable.push(name);
       }
     }
-    if (!usable.length) return null;
-    // Prefer full stable flash (e.g., gemini-2.5-flash) before flash-lite for rich analytical accuracy
-    const preferred =
-      usable.find((n) => /^gemini-2\.5-flash$/i.test(n)) ||
-      usable.find((n) => /flash/i.test(n) && !/lite|preview|exp/i.test(n)) ||
-      usable.find((n) => /flash-lite/i.test(n) && !/preview|exp/i.test(n)) ||
-      usable.find((n) => /flash/i.test(n)) ||
-      usable[0];
-    return preferred || null;
+    if (!usable.length) return [];
+    const scoreModel = (n) => {
+      if (/^gemini-2\.5-flash$/i.test(n)) return 100;
+      if (/^gemini-2\.5-flash-lite$/i.test(n)) return 95;
+      if (/^gemini-3.*flash/i.test(n)) return 90;
+      if (/flash/i.test(n) && !/lite|preview|exp|2\.0/i.test(n)) return 85;
+      if (/flash-lite/i.test(n) && !/2\.0/i.test(n)) return 80;
+      if (/flash/i.test(n) && !/2\.0/i.test(n)) return 75;
+      if (/2\.5-pro/i.test(n)) return 70;
+      if (/flash/i.test(n)) return 60;
+      return 40;
+    };
+    return [...new Set(usable)].sort((a, b) => scoreModel(b) - scoreModel(a));
   } catch {
-    return null;
+    return [];
   }
 }
 
 app.get('/health', (_req, res) => {
   res.json({ ok: true });
+});
+
+async function updateTeacherPersonalGeminiKey(teacherId, apiKeyOrNull) {
+  const idNum = Number(teacherId);
+  if (!Number.isInteger(idNum) || idNum <= 0) {
+    throw new Error('Sesi guru tidak valid.');
+  }
+  const url = `${SUPABASE_URL}/rest/v1/app_users?id=eq.${idNum}`;
+  const resp = await fetch(url, {
+    method: 'PATCH',
+    headers: {
+      apikey: SUPABASE_ANON_KEY,
+      Authorization: `Bearer ${SUPABASE_ANON_KEY}`,
+      'Content-Type': 'application/json',
+      Prefer: 'return=minimal'
+    },
+    body: JSON.stringify({ gemini_api_key: apiKeyOrNull }),
+    signal: AbortSignal.timeout(10000)
+  });
+  if (!resp.ok) {
+    const errText = await resp.text().catch(() => '');
+    throw new Error(`Gagal menyimpan API Key ke database (HTTP ${resp.status})${errText ? ': ' + errText.slice(0, 120) : ''}`);
+  }
+}
+
+async function verifyGeminiApiKeyWithModels(apiKey) {
+  const cleanKey = String(apiKey || '').trim();
+  const listResp = await fetch(
+    `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(cleanKey)}`,
+    { signal: AbortSignal.timeout(12000) }
+  );
+
+  if (!listResp.ok) {
+    const errBody = await listResp.json().catch(() => ({}));
+    const rawMsg = String(errBody?.error?.message || `HTTP ${listResp.status}`);
+    if (listResp.status === 400 || /API_KEY_INVALID|API key not valid/i.test(rawMsg)) {
+      const e = new Error('API Key Gemini tidak valid. Pastikan Anda menyalin seluruh kunci (diawali AIza...) tanpa spasi tambahan.');
+      e.status = 400;
+      throw e;
+    }
+    if (listResp.status === 403 || /PERMISSION_DENIED/i.test(rawMsg)) {
+      const e = new Error('Akses API Key Gemini ditolak. Pastikan Generative Language API aktif pada proyek kunci Anda di Google AI Studio.');
+      e.status = 403;
+      throw e;
+    }
+    const e = new Error(`Gagal memverifikasi API Key ke Google Gemini: ${rawMsg}`);
+    e.status = listResp.status >= 400 && listResp.status < 600 ? listResp.status : 502;
+    throw e;
+  }
+
+  const listJson = await listResp.json().catch(() => ({}));
+  const models = Array.isArray(listJson?.models) ? listJson.models : [];
+  const usable = models
+    .filter((m) => {
+      const methods = Array.isArray(m?.supportedGenerationMethods) ? m.supportedGenerationMethods : [];
+      const name = String(m?.name || '').replace(/^models\//, '');
+      return methods.includes('generateContent') &&
+        name.startsWith('gemini-') &&
+        !/(1\.0|1\.5|2\.0|embedding|tts|imagen|veo|aqa|vision|image|audio|live)/i.test(name);
+    })
+    .map((m) => String(m.name).replace(/^models\//, ''));
+
+  const preferredModel =
+    usable.find((n) => /^gemini-2\.5-flash$/i.test(n)) ||
+    usable.find((n) => /flash/i.test(n) && !/lite|preview|exp/i.test(n)) ||
+    usable.find((n) => /flash-lite/i.test(n) && !/preview|exp/i.test(n)) ||
+    usable.find((n) => /flash/i.test(n)) ||
+    usable[0] ||
+    'gemini-2.5-flash';
+
+  return preferredModel;
+}
+
+app.post('/api/gemini/save-key', async (req, res) => {
+  const { teacherId, apiKey } = req.body || {};
+  const idNum = Number(teacherId);
+  const cleanKey = typeof apiKey === 'string' ? apiKey.trim() : '';
+
+  if (!Number.isInteger(idNum) || idNum <= 0) {
+    return res.status(401).json({ success: false, error: 'Sesi guru tidak valid. Silakan login kembali.' });
+  }
+  if (!cleanKey) {
+    return res.status(400).json({ success: false, error: 'API Key Gemini tidak boleh kosong.' });
+  }
+
+  try {
+    const model = await verifyGeminiApiKeyWithModels(cleanKey);
+    await updateTeacherPersonalGeminiKey(idNum, cleanKey);
+    return res.json({ success: true, model });
+  } catch (err) {
+    const status = Number(err?.status || 500);
+    return res.status(status >= 400 && status < 600 ? status : 500).json({
+      success: false,
+      error: err?.message || 'Gagal memverifikasi API Key Gemini.'
+    });
+  }
+});
+
+app.post('/api/gemini/remove-key', async (req, res) => {
+  const { teacherId } = req.body || {};
+  const idNum = Number(teacherId);
+  if (!Number.isInteger(idNum) || idNum <= 0) {
+    return res.status(401).json({ success: false, error: 'Sesi guru tidak valid.' });
+  }
+  try {
+    await updateTeacherPersonalGeminiKey(idNum, null);
+    return res.json({ success: true });
+  } catch (err) {
+    return res.status(500).json({ success: false, error: err?.message || 'Gagal menghapus API Key.' });
+  }
+});
+
+const teacherModelCache = new Map(); // teacherId -> { model, ts }
+
+function withTimeout(promise, ms, timeoutMessage = 'Permintaan ke Gemini melebihi batas waktu. Silakan coba lagi.') {
+  let timer;
+  const timeoutPromise = new Promise((_, reject) => {
+    timer = setTimeout(() => {
+      const err = new Error(timeoutMessage);
+      err.status = 504;
+      reject(err);
+    }, ms);
+  });
+  return Promise.race([promise, timeoutPromise]).finally(() => clearTimeout(timer));
+}
+
+app.post('/api/gemini/wali-analysis', async (req, res) => {
+  const { teacherId, studentSummary } = req.body || {};
+  const idNum = Number(teacherId);
+  if (!Number.isInteger(idNum) || idNum <= 0) {
+    return res.status(401).json({ success: false, error: 'Sesi guru tidak valid. Silakan login kembali.' });
+  }
+
+  let teacherApiKey = null;
+  try {
+    teacherApiKey = await fetchTeacherPersonalGeminiKey(idNum);
+  } catch (lookupErr) {
+    return res.status(502).json({ success: false, error: lookupErr.message || 'Gagal memeriksa koneksi Gemini pribadi Anda.' });
+  }
+  if (!teacherApiKey) {
+    return res.status(400).json({
+      success: false,
+      code: 'MISSING_TEACHER_KEY',
+      error: 'API Key Gemini pribadi Anda belum diatur. Silakan hubungkan di menu Pengaturan.'
+    });
+  }
+
+  const ai = createGeminiClientForKey(teacherApiKey);
+  const waliSystem = [
+    'Anda adalah Asisten AI Guru Wali (Pembimbing Akademik 360°) pada LMS PantauBelajar.',
+    'Susun analisis akademik siswa binaan dalam Bahasa Indonesia yang jelas, objektif, empatik, dan tuntas berdasarkan data JSON berikut.',
+    'Sertakan: (1) Ringkasan Capaian & Tren Lintas Semester, (2) Analisis Perbandingan Mata Pelajaran & Tunggakan Tugas, (3) Analisis Kehadiran & Kedisiplinan, dan (4) Rekomendasi Tindak Lanjut Pembimbingan Konkret bagi Guru Wali.',
+    'Gunakan hanya data faktual dari JSON; jangan mengarang angka atau nama mata pelajaran.'
+  ].join('\n');
+  const contents = [{ role: 'user', parts: [{ text: `Data 360° Siswa Binaan:\n${serializeContextForPrompt(studentSummary || {}, 60000)}` }] }];
+
+  const cachedEntry = teacherModelCache.get(idNum);
+  const cachedModel = cachedEntry && (Date.now() - cachedEntry.ts < 30 * 60 * 1000) ? cachedEntry.model : null;
+  const baseCandidates = [GEMINI_CHAT_MODEL, GEMINI_FALLBACK_MODEL, 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+  const candidateModels = cachedModel
+    ? [cachedModel, ...baseCandidates.filter((m) => m !== cachedModel)]
+    : baseCandidates;
+
+  const isFallbackableError = (err) => {
+    const status = Number(err?.status || err?.statusCode || 0);
+    const raw = String(err?.message || '');
+    return status === 404 || status === 429 || status === 503 || status === 504 ||
+      /NOT_FOUND|not found|RESOURCE_EXHAUSTED|UNAVAILABLE|overloaded|high demand|batas waktu/i.test(raw);
+  };
+
+  try {
+    let response = null;
+    let usedModel = null;
+    let lastErr = null;
+    const tried = new Set();
+
+    for (const modelName of candidateModels) {
+      tried.add(modelName);
+      try {
+        response = await withTimeout(
+          generateContentWithRetry(ai, { model: modelName, contents, config: { systemInstruction: waliSystem } }, 1),
+          35000
+        );
+        usedModel = modelName;
+        break;
+      } catch (err) {
+        lastErr = err;
+        if (!isFallbackableError(err)) throw err;
+      }
+    }
+
+    if (!response) {
+      const discoveredList = await withTimeout(discoverAvailableGeminiModels(ai), 8000).catch(() => []);
+      for (const modelName of discoveredList.filter((m) => !tried.has(m)).slice(0, 4)) {
+        tried.add(modelName);
+        try {
+          response = await withTimeout(
+            generateContentWithRetry(ai, { model: modelName, contents, config: { systemInstruction: waliSystem } }, 1),
+            35000
+          );
+          usedModel = modelName;
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (!isFallbackableError(err)) throw err;
+        }
+      }
+    }
+
+    if (!response) {
+      throw lastErr || new Error('Model Gemini belum tersedia untuk kunci API pribadi Anda.');
+    }
+
+    if (usedModel) teacherModelCache.set(idNum, { model: usedModel, ts: Date.now() });
+    return res.json({
+      success: true,
+      key_source: 'personal',
+      model: usedModel,
+      analysis: response?.text || ''
+    });
+  } catch (err) {
+    const mapped = mapGeminiError(err);
+    return res.status(mapped.status).json({ success: false, error: mapped.message, code: mapped.code });
+  }
 });
 
 app.post('/api/gemini/teacher-chat', async (req, res) => {
@@ -244,11 +472,11 @@ app.post('/api/gemini/teacher-chat', async (req, res) => {
 
   const contents = [];
   if (Array.isArray(history)) {
-    const recent = history.slice(-12);
+    const recent = history.slice(-10);
     for (const turn of recent) {
       if (!turn || typeof turn.text !== 'string' || !turn.text.trim()) continue;
       const role = turn.role === 'model' ? 'model' : 'user';
-      contents.push({ role, parts: [{ text: turn.text.trim().slice(0, 6000) }] });
+      contents.push({ role, parts: [{ text: turn.text.trim().slice(0, 4500) }] });
     }
   }
   contents.push({ role: 'user', parts: [{ text: trimmedMsg.slice(0, 4000) }] });
@@ -256,96 +484,179 @@ app.post('/api/gemini/teacher-chat', async (req, res) => {
   const systemInstruction = buildTeacherSystemInstruction(context);
   const wantsStream = String(req.headers.accept || 'text/event-stream').toLowerCase().includes('text/event-stream');
 
-  try {
-    const candidateModels = [GEMINI_CHAT_MODEL, GEMINI_FALLBACK_MODEL];
-    let lastErr = null;
+  // Susun urutan model dengan cache model terakhir yang berhasil untuk guru ini agar 0 roundtrip 404 berulang
+  const cachedEntry = teacherModelCache.get(idNum);
+  const cachedModel = cachedEntry && (Date.now() - cachedEntry.ts < 30 * 60 * 1000) ? cachedEntry.model : null;
+  const baseCandidates = [GEMINI_CHAT_MODEL, GEMINI_FALLBACK_MODEL, 'gemini-2.5-flash', 'gemini-2.5-flash-lite'];
+  const candidateModels = cachedModel
+    ? [cachedModel, ...baseCandidates.filter((m) => m !== cachedModel)]
+    : baseCandidates;
 
-    if (!wantsStream) {
+  const isFallbackableError = (err) => {
+    const status = Number(err?.status || err?.statusCode || 0);
+    const raw = String(err?.message || '');
+    return status === 404 || status === 429 || status === 503 || status === 504 ||
+      /NOT_FOUND|not found|RESOURCE_EXHAUSTED|UNAVAILABLE|overloaded|high demand|batas waktu/i.test(raw);
+  };
+
+  if (!wantsStream) {
+    try {
       let response = null;
+      let usedModel = null;
+      let lastErr = null;
+      const tried = new Set();
+
       for (const modelName of candidateModels) {
+        tried.add(modelName);
         try {
-          response = await generateContentWithRetry(ai, {
-            model: modelName,
-            contents,
-            config: { systemInstruction }
-          });
+          response = await withTimeout(
+            generateContentWithRetry(ai, {
+              model: modelName,
+              contents,
+              config: { systemInstruction }
+            }, 1),
+            35000
+          );
+          usedModel = modelName;
           break;
         } catch (err) {
           lastErr = err;
-          const status = Number(err?.status || err?.statusCode || 0);
-          const raw = String(err?.message || '');
-          if (!(status === 404 || /NOT_FOUND|not found/i.test(raw))) throw err;
+          if (!isFallbackableError(err)) throw err;
         }
       }
+
       if (!response) {
-        const discovered = await discoverAvailableGeminiModel(ai);
-        if (discovered && !candidateModels.includes(discovered)) {
-          response = await generateContentWithRetry(ai, {
-            model: discovered,
+        const discoveredList = await withTimeout(discoverAvailableGeminiModels(ai), 8000).catch(() => []);
+        for (const modelName of discoveredList.filter((m) => !tried.has(m)).slice(0, 4)) {
+          tried.add(modelName);
+          try {
+            response = await withTimeout(
+              generateContentWithRetry(ai, {
+                model: modelName,
+                contents,
+                config: { systemInstruction }
+              }, 1),
+              35000
+            );
+            usedModel = modelName;
+            break;
+          } catch (err) {
+            lastErr = err;
+            if (!isFallbackableError(err)) throw err;
+          }
+        }
+      }
+
+      if (!response) {
+        throw lastErr || new Error('Model Gemini belum tersedia untuk kunci API pribadi Anda.');
+      }
+
+      if (usedModel) teacherModelCache.set(idNum, { model: usedModel, ts: Date.now() });
+      return res.json({ success: true, model: usedModel, text: response?.text || '' });
+    } catch (err) {
+      const mapped = mapGeminiError(err);
+      return res.status(mapped.status).json({ error: mapped.message, code: mapped.code });
+    }
+  }
+
+  // Mode SSE: kirim header & ping keepalive segera agar proxy/browser tidak pernah menganggap koneksi hang
+  res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
+  res.setHeader('Cache-Control', 'no-cache, no-transform');
+  res.setHeader('Connection', 'keep-alive');
+  res.setHeader('X-Accel-Buffering', 'no');
+  if (typeof res.flushHeaders === 'function') res.flushHeaders();
+  res.write(': connected\n\n');
+
+  let clientClosed = false;
+  req.on('close', () => { clientClosed = true; });
+  const keepaliveTimer = setInterval(() => {
+    if (!clientClosed && !res.writableEnded) {
+      res.write(': keepalive\n\n');
+    }
+  }, 6000);
+
+  try {
+    let stream = null;
+    let usedModel = null;
+    let lastErr = null;
+    const tried = new Set();
+
+    for (const modelName of candidateModels) {
+      if (clientClosed) break;
+      tried.add(modelName);
+      try {
+        stream = await withTimeout(
+          generateStreamWithRetry(ai, {
+            model: modelName,
             contents,
             config: { systemInstruction }
-          });
-        } else {
-          throw lastErr || new Error('Model Gemini belum tersedia untuk kunci API pribadi Anda.');
-        }
-      }
-      return res.json({ success: true, text: response?.text || '' });
-    }
-
-    let stream = null;
-    for (const modelName of candidateModels) {
-      try {
-        stream = await generateStreamWithRetry(ai, {
-          model: modelName,
-          contents,
-          config: { systemInstruction }
-        });
+          }, 1),
+          28000
+        );
+        usedModel = modelName;
         break;
       } catch (err) {
         lastErr = err;
-        const status = Number(err?.status || err?.statusCode || 0);
-        const raw = String(err?.message || '');
-        if (!(status === 404 || /NOT_FOUND|not found/i.test(raw))) {
+        if (!isFallbackableError(err)) {
           throw err;
         }
       }
     }
 
-    if (!stream) {
-      const discovered = await discoverAvailableGeminiModel(ai);
-      if (discovered && !candidateModels.includes(discovered)) {
-        stream = await generateStreamWithRetry(ai, {
-          model: discovered,
-          contents,
-          config: { systemInstruction }
-        });
-      } else {
-        throw lastErr || new Error('Model Gemini belum tersedia untuk kunci API pribadi Anda.');
+    if (!stream && !clientClosed) {
+      const discoveredList = await withTimeout(discoverAvailableGeminiModels(ai), 8000).catch(() => []);
+      for (const modelName of discoveredList.filter((m) => !tried.has(m)).slice(0, 4)) {
+        if (clientClosed) break;
+        tried.add(modelName);
+        try {
+          stream = await withTimeout(
+            generateStreamWithRetry(ai, {
+              model: modelName,
+              contents,
+              config: { systemInstruction }
+            }, 1),
+            28000
+          );
+          usedModel = modelName;
+          break;
+        } catch (err) {
+          lastErr = err;
+          if (!isFallbackableError(err)) throw err;
+        }
       }
     }
 
-    res.setHeader('Content-Type', 'text/event-stream; charset=utf-8');
-    res.setHeader('Cache-Control', 'no-cache, no-transform');
-    res.setHeader('Connection', 'keep-alive');
-    res.setHeader('X-Accel-Buffering', 'no');
-    if (typeof res.flushHeaders === 'function') res.flushHeaders();
+    if (!stream && !clientClosed) {
+      throw lastErr || new Error('Model Gemini belum tersedia untuk kunci API pribadi Anda.');
+    }
 
-    for await (const chunk of stream) {
-      const piece = chunk.text;
-      if (piece) {
-        res.write(`data: ${JSON.stringify({ text: piece })}\n\n`);
+    if (stream && !clientClosed) {
+      let emittedAnyText = false;
+      for await (const chunk of stream) {
+        if (clientClosed) break;
+        const piece = chunk.text;
+        if (piece) {
+          emittedAnyText = true;
+          res.write(`data: ${JSON.stringify({ text: piece })}\n\n`);
+        }
+      }
+      if (emittedAnyText && usedModel) {
+        teacherModelCache.set(idNum, { model: usedModel, ts: Date.now() });
       }
     }
 
-    res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
-    res.end();
+    if (!clientClosed && !res.writableEnded) {
+      res.write(`data: ${JSON.stringify({ done: true })}\n\n`);
+      res.end();
+    }
   } catch (err) {
     const mapped = mapGeminiError(err);
-    if (!res.headersSent) {
-      return res.status(mapped.status).json({ error: mapped.message, code: mapped.code });
+    if (!clientClosed && !res.writableEnded) {
+      res.write(`data: ${JSON.stringify({ error: mapped.message, code: mapped.code })}\n\n`);
+      res.end();
     }
-    res.write(`data: ${JSON.stringify({ error: mapped.message, code: mapped.code })}\n\n`);
-    res.end();
+  } finally {
+    clearInterval(keepaliveTimer);
   }
 });
 

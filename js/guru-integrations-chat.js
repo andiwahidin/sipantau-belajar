@@ -64,6 +64,67 @@ function updateGeminiKeyUI() {
     if (typeof refreshGuruChatConnectionState === 'function') refreshGuruChatConnectionState();
 }
 
+async function extractSupabaseEdgeErrorMessage(data, error, fallbackMsg = 'Terjadi kesalahan pada layanan AI.') {
+    if (data?.error) return String(data.error);
+    if (error?.context) {
+        try {
+            if (typeof error.context.clone === 'function') {
+                const cloned = error.context.clone();
+                const ct = (cloned.headers?.get?.('content-type') || '').toLowerCase();
+                if (ct.includes('application/json')) {
+                    const ctxJson = await cloned.json();
+                    if (ctxJson?.error) return String(ctxJson.error);
+                    if (ctxJson?.message) return String(ctxJson.message);
+                } else {
+                    const rawTxt = (await cloned.text() || '').trim();
+                    if (rawTxt) {
+                        try {
+                            const parsed = JSON.parse(rawTxt);
+                            if (parsed?.error) return String(parsed.error);
+                            if (parsed?.message) return String(parsed.message);
+                        } catch {
+                            if (rawTxt.length < 220 && !/^<!doctype|^<html/i.test(rawTxt)) return rawTxt;
+                        }
+                    }
+                }
+            }
+        } catch { /* ignore */ }
+    }
+    const rawMsg = String(error?.message || '').trim();
+    if (rawMsg && !/Edge Function returned a non-2xx/i.test(rawMsg)) return rawMsg;
+    return fallbackMsg;
+}
+
+async function verifyGeminiKeyDirectStaticFallback(rawKey) {
+    const resp = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(rawKey)}`
+    );
+    if (!resp.ok) {
+        const errJson = await resp.json().catch(() => ({}));
+        const rawErr = String(errJson?.error?.message || `HTTP ${resp.status}`);
+        if (resp.status === 400 || /API_KEY_INVALID|API key not valid/i.test(rawErr)) {
+            throw new Error('API Key Gemini tidak valid. Pastikan kunci disalin lengkap (diawali AIza...) tanpa spasi.');
+        }
+        if (resp.status === 403 || /PERMISSION_DENIED/i.test(rawErr)) {
+            throw new Error('Akses API Key Gemini ditolak. Periksa izin kunci Anda di Google AI Studio.');
+        }
+        throw new Error(rawErr);
+    }
+    const json = await resp.json().catch(() => ({}));
+    const models = Array.isArray(json?.models) ? json.models : [];
+    const usable = models
+        .filter(m => Array.isArray(m?.supportedGenerationMethods) && m.supportedGenerationMethods.includes('generateContent'))
+        .map(m => String(m.name || '').replace(/^models\//, ''))
+        .filter(n => n.startsWith('gemini-') && !/(1\.0|1\.5|2\.0|embedding|tts|imagen|veo|aqa|vision|image|audio|live)/i.test(n));
+    return (
+        usable.find(n => /^gemini-2\.5-flash$/i.test(n)) ||
+        usable.find(n => /flash/i.test(n) && !/lite|preview|exp/i.test(n)) ||
+        usable.find(n => /flash/i.test(n)) ||
+        usable[0] ||
+        'gemini-2.5-flash'
+    );
+}
+
 async function saveAndTestTeacherGeminiKey() {
     const inp = document.getElementById('gemini-api-key-input');
     const btn = document.getElementById('btn-save-gemini-key');
@@ -72,19 +133,70 @@ async function saveAndTestTeacherGeminiKey() {
 
     if (btn) { btn.disabled = true; btn.innerText = '⏳ Menguji koneksi...'; }
     try {
-        const { data, error } = await db.functions.invoke('ai-advisor', {
-            body: { action: 'save_and_test_key', teacher_id: currentUser.id, api_key: rawKey }
-        });
-        if (error || !data?.success) throw new Error(data?.error || error?.message || 'API Key tidak valid.');
+        let verifiedModel = null;
+        let handled = false;
+
+        // 1. Coba melalui server Express (/api/gemini/save-key) bila tersedia
+        if (guruChatIsStaticHost !== true) {
+            try {
+                const res = await fetch('/api/gemini/save-key', {
+                    method: 'POST',
+                    credentials: 'same-origin',
+                    headers: { 'Content-Type': 'application/json', 'Accept': 'application/json' },
+                    body: JSON.stringify({ teacherId: currentUser.id, apiKey: rawKey })
+                });
+                const ct = (res.headers.get('content-type') || '').toLowerCase();
+                const isExplicitStatic = res.status === 404 || res.status === 405 || res.status === 501 || ct.includes('text/html');
+                if (!isExplicitStatic) {
+                    const json = await res.json().catch(() => ({}));
+                    if (!res.ok || !json?.success) {
+                        throw new Error(json?.error || `Gagal verifikasi API Key (HTTP ${res.status}).`);
+                    }
+                    verifiedModel = json.model || 'gemini-2.5-flash';
+                    handled = true;
+                }
+            } catch (serverErr) {
+                // Jika server membalas error validasi kunci yang spesifik, langsung tampilkan
+                if (/tidak valid|ditolak|kosong|login|database|HTTP 40/i.test(serverErr.message || '')) {
+                    throw serverErr;
+                }
+            }
+        }
+
+        // 2. Fallback hosting statis (GitHub Pages): Edge Function ai-advisor -> verifikasi langsung + simpan DB
+        if (!handled) {
+            const { data, error } = await db.functions.invoke('ai-advisor', {
+                body: { action: 'save_and_test_key', teacher_id: currentUser.id, api_key: rawKey }
+            });
+            if (!error && data?.success) {
+                verifiedModel = data.model || 'gemini-2.5-flash';
+                handled = true;
+            } else {
+                const edgeMsg = await extractSupabaseEdgeErrorMessage(data, error, '');
+                if (/tidak valid|ditolak|API_KEY_INVALID|PERMISSION_DENIED/i.test(edgeMsg)) {
+                    throw new Error(edgeMsg);
+                }
+                // Jika Edge Function versi lama gagal karena model lawas/kuota, verifikasi langsung via Google API & simpan ke DB
+                verifiedModel = await verifyGeminiKeyDirectStaticFallback(rawKey);
+                const { error: dbErr } = await db
+                    .from('app_users')
+                    .update({ gemini_api_key: rawKey })
+                    .eq('id', currentUser.id);
+                if (dbErr) {
+                    throw new Error(edgeMsg || dbErr.message || 'Gagal menyimpan API Key ke database.');
+                }
+                handled = true;
+            }
+        }
 
         currentUser.gemini_api_key = rawKey;
         currentUser.has_gemini_key = true;
         if (typeof saveSafeGuruSession === 'function') saveSafeGuruSession(currentUser);
         inp.value = '';
         updateGeminiKeyUI();
-        showToast(`✅ API Key Gemini valid & aktif (Model: ${data.model})!`);
+        showToast(`✅ API Key Gemini valid & aktif (Model: ${verifiedModel})!`);
     } catch (err) {
-        showToast('❌ Gagal verifikasi API Key: ' + err.message, 'error');
+        showToast('❌ Gagal verifikasi API Key: ' + (err?.message || 'Periksa kembali API Key Anda.'), 'error');
     } finally {
         if (btn) { btn.disabled = false; btn.innerText = 'Simpan & Uji Koneksi'; }
     }
@@ -97,9 +209,30 @@ async function removeTeacherGeminiKey() {
         tone: 'danger'
     });
     if (!ok) return;
-    await db.functions.invoke('ai-advisor', {
-        body: { action: 'remove_key', teacher_id: currentUser.id }
-    });
+
+    let removed = false;
+    if (guruChatIsStaticHost !== true) {
+        try {
+            const res = await fetch('/api/gemini/remove-key', {
+                method: 'POST',
+                credentials: 'same-origin',
+                headers: { 'Content-Type': 'application/json' },
+                body: JSON.stringify({ teacherId: currentUser.id })
+            });
+            if (res.ok) removed = true;
+        } catch { /* fallback below */ }
+    }
+    if (!removed) {
+        const { data, error } = await db.functions.invoke('ai-advisor', {
+            body: { action: 'remove_key', teacher_id: currentUser.id }
+        });
+        if (!error && data?.success) {
+            removed = true;
+        } else {
+            await db.from('app_users').update({ gemini_api_key: null }).eq('id', currentUser.id);
+        }
+    }
+
     currentUser.gemini_api_key = null;
     currentUser.has_gemini_key = false;
     if (typeof saveSafeGuruSession === 'function') saveSafeGuruSession(currentUser);
@@ -586,7 +719,10 @@ async function buildComprehensiveGuruAiContext(userPrompt = '') {
 
     let extraData = { otherClasses: [], waliBinaan: [] };
     try {
-        extraData = await fetchGuruAiExtraCrossData();
+        extraData = await Promise.race([
+            fetchGuruAiExtraCrossData(),
+            new Promise((resolve) => setTimeout(() => resolve({ otherClasses: [], waliBinaan: [] }), 7000))
+        ]);
     } catch {
         extraData = { otherClasses: [], waliBinaan: [] };
     }
@@ -727,12 +863,9 @@ async function buildComprehensiveGuruAiContext(userPrompt = '') {
                 });
             }
             if (hasFilledScore(sc) || isDone) {
-                const entry = {
-                    judul: a.judul,
-                    nilai: hasFilledScore(sc) ? Number(sc.nilai) : 'belum_dinilai'
-                };
-                if (sc?.nama_kelompok) entry.kelompok = sc.nama_kelompok;
-                rincianNilaiTugas.push(entry);
+                const valTxt = hasFilledScore(sc) ? Number(sc.nilai) : 'belum_dinilai';
+                const grpTxt = sc?.nama_kelompok ? ` [${sc.nama_kelompok}]` : '';
+                rincianNilaiTugas.push(`${a.judul}: ${valTxt}${grpTxt}`);
             }
             if (sc?.quiz_answers && typeof parseQuizDataSafe === 'function' && typeof getQuizPendingEssayCount === 'function') {
                 const attempt = parseQuizDataSafe(sc.quiz_answers);
@@ -745,10 +878,7 @@ async function buildComprehensiveGuruAiContext(userPrompt = '') {
         const riwayatKetidakhadiran = attLogsCache
             .filter(lg => Number(lg.student_id) === sid && lg.status && lg.status !== 'H')
             .sort((x, y) => String(y.tanggal || '').localeCompare(String(x.tanggal || '')))
-            .map(lg => ({
-                tanggal: lg.tanggal,
-                status: lg.status === 'S' ? 'Sakit' : (lg.status === 'I' ? 'Izin' : 'Alpa')
-            }));
+            .map(lg => `${lg.tanggal}(${lg.status})`);
 
         const materiBelumDibaca = materialReadsTableAvailable
             ? publishedMaterials
@@ -765,12 +895,8 @@ async function buildComprehensiveGuruAiContext(userPrompt = '') {
             nilaiAkhir: Number(m.finalScore.toFixed(1)),
             status: isTuntas ? 'TUNTAS' : 'BELUM_TUNTAS_KKM',
             kehadiranPct: Number(m.attRate.toFixed(1)),
-            hadir: m.h,
-            sakit: m.s,
-            izin: m.i,
-            alpa: m.a,
-            tugasSelesai: m.doneTasks,
-            totalTugas: m.totalTasks,
+            absensi: `H:${m.h},S:${m.s},I:${m.i},A:${m.a}`,
+            tugas: `${m.doneTasks}/${m.totalTasks}`,
             tunggakanTugas: tugasBelumSelesai.length,
             rataTugas: Number(m.avgTugas.toFixed(1)),
             rataUjianBab: Number(m.avgBab.toFixed(1)),
@@ -853,6 +979,20 @@ async function buildComprehensiveGuruAiContext(userPrompt = '') {
 
     const publishedFinalGradesCount = finalGradesCache.filter(f => f.is_published === true).length;
 
+    const asksOtherClasses = /kelas lain|semua kelas|bandingkan|mapel lain|kelas\s+[a-z0-9]/i.test(String(userPrompt || ''));
+    const compactOtherClasses = extraData.otherClasses.map(oc => ({
+        kelas: oc.kelas,
+        mapel: oc.mapel,
+        kkm: oc.kkm,
+        totalSiswa: oc.totalSiswa,
+        totalPenilaian: oc.totalPenilaian,
+        ketuntasanTugasPct: oc.ketuntasanTugasPct,
+        rataRataNilaiTugas: oc.rataRataNilaiTugas,
+        kehadiranPct: oc.kehadiranPct,
+        rekapKehadiran: oc.rekapKehadiran,
+        ...(asksOtherClasses ? { daftarPenilaian: oc.daftarPenilaian, ringkasanSiswa: oc.ringkasanSiswa } : {})
+    }));
+
     return {
         ...(fokusSiswaDisebut.length ? { fokusSiswaDisebut } : {}),
         metaKelasAktif: {
@@ -896,10 +1036,10 @@ async function buildComprehensiveGuruAiContext(userPrompt = '') {
         },
         daftarPenilaianLengkap,
         dataSiswaLengkap,
-        rekapKehadiranHarian,
+        rekapKehadiranHarian: rekapKehadiranHarian.slice(0, 30),
         materiDanProgresBaca,
-        pengumumanDanDiskusi,
-        ...(extraData.otherClasses.length ? { ringkasanKelasLainDiampu: extraData.otherClasses } : {}),
+        pengumumanDanDiskusi: pengumumanDanDiskusi.slice(0, 8),
+        ...(compactOtherClasses.length ? { ringkasanKelasLainDiampu: compactOtherClasses } : {}),
         ...(extraData.waliBinaan.length ? { siswaBinaanGuruWali: extraData.waliBinaan } : {})
     };
 }
@@ -1203,13 +1343,27 @@ async function sendGuruAiChatMessage(e, overridePrompt = null) {
     const actionsBox = aiWrap.querySelector('[data-ai-actions]');
 
     setGuruChatBusyUI(true);
-    guruChatAbortController = new AbortController();
+    const localAbortController = new AbortController();
+    guruChatAbortController = localAbortController;
+    let timedOut = false;
+    let hardTimeoutId = setTimeout(() => {
+        timedOut = true;
+        try { localAbortController.abort(); } catch { /* ignore */ }
+    }, 55000);
+
+    const clearHardTimeout = () => {
+        if (hardTimeoutId) {
+            clearTimeout(hardTimeoutId);
+            hardTimeoutId = null;
+        }
+    };
 
     let fullReply = '';
-    const recentHistory = guruChatHistory.slice(-12);
+    const recentHistory = guruChatHistory.slice(-10);
 
     const appendReplyChunk = (piece) => {
         if (!piece) return;
+        clearHardTimeout();
         fullReply += piece;
         contentBox.innerHTML = renderChatMarkdownSafe(fullReply);
         messagesEl.scrollTop = messagesEl.scrollHeight;
@@ -1217,9 +1371,9 @@ async function sendGuruAiChatMessage(e, overridePrompt = null) {
 
     try {
         const chatContext = await buildComprehensiveGuruAiContext(prompt);
-        if (guruChatAbortController?.signal?.aborted) {
-            const abortErr = new Error('Permintaan dibatalkan.');
-            abortErr.name = 'AbortError';
+        if (localAbortController.signal.aborted) {
+            const abortErr = new Error(timedOut ? 'Permintaan melebihi batas waktu.' : 'Permintaan dibatalkan.');
+            abortErr.name = timedOut ? 'TimeoutError' : 'AbortError';
             throw abortErr;
         }
         contentBox.innerHTML = `<span class="inline-flex items-center gap-1.5 text-slate-400"><i class="fa-solid fa-spinner fa-spin"></i> Menganalisis data bersama Gemini...</span>`;
@@ -1235,7 +1389,7 @@ async function sendGuruAiChatMessage(e, overridePrompt = null) {
                         'Content-Type': 'application/json',
                         'Accept': 'text/event-stream, application/json'
                     },
-                    signal: guruChatAbortController.signal,
+                    signal: localAbortController.signal,
                     body: JSON.stringify({
                         teacherId: currentUser.id,
                         message: prompt,
@@ -1252,7 +1406,7 @@ async function sendGuruAiChatMessage(e, overridePrompt = null) {
                 if (isExplicitStaticHost) {
                     guruChatIsStaticHost = true;
                 } else if (isCookieRedirect || contentType.includes('text/html')) {
-                    // Jangan permanenkan fallback agar request berikutnya tetap mencoba server Express
+                    // Fallback sementara ke Edge Function
                 } else if (!res.ok) {
                     guruChatIsStaticHost = false;
                     handledByExpress = true;
@@ -1303,12 +1457,20 @@ async function sendGuruAiChatMessage(e, overridePrompt = null) {
                             if (payload.text) appendReplyChunk(payload.text);
                         }
                     }
-                    // Proses sisa buffer bila stream berakhir tanpa \n\n terakhir
                     if (buffer.trim().startsWith('data:')) {
                         try {
                             const tailPayload = JSON.parse(buffer.trim().slice(5).trim());
+                            if (tailPayload?.error) {
+                                const tailErr = new Error(tailPayload.error);
+                                tailErr.code = tailPayload.code || null;
+                                throw tailErr;
+                            }
                             if (tailPayload?.text) appendReplyChunk(tailPayload.text);
-                        } catch { /* ignore */ }
+                        } catch (tailParseErr) {
+                            if (tailParseErr?.code || /API Key|Kuota|Server Gemini/i.test(tailParseErr?.message || '')) {
+                                throw tailParseErr;
+                            }
+                        }
                     }
                 } else {
                     const rawText = await res.text();
@@ -1330,6 +1492,11 @@ async function sendGuruAiChatMessage(e, overridePrompt = null) {
                     }
                 }
             } catch (expressErr) {
+                if (localAbortController.signal.aborted) {
+                    const abortErr = new Error(timedOut ? 'Permintaan melebihi batas waktu.' : 'Permintaan dibatalkan.');
+                    abortErr.name = timedOut ? 'TimeoutError' : 'AbortError';
+                    throw abortErr;
+                }
                 if (expressErr.name === 'AbortError' || handledByExpress) {
                     throw expressErr;
                 }
@@ -1339,18 +1506,23 @@ async function sendGuruAiChatMessage(e, overridePrompt = null) {
 
         let outdatedEdgeWarning = false;
         if (!handledByExpress) {
+            if (localAbortController.signal.aborted) {
+                const abortErr = new Error(timedOut ? 'Permintaan melebihi batas waktu.' : 'Permintaan dibatalkan.');
+                abortErr.name = timedOut ? 'TimeoutError' : 'AbortError';
+                throw abortErr;
+            }
             const edgeResult = await invokeGuruChatViaSupabaseEdge({
                 prompt,
                 history: recentHistory,
                 context: chatContext,
-                signal: guruChatAbortController.signal
+                signal: localAbortController.signal
             });
             appendReplyChunk(edgeResult.text);
             outdatedEdgeWarning = detectOutdatedEdgeFunctionReply(edgeResult.text, edgeResult.mode, prompt);
         }
 
         if (!fullReply.trim()) {
-            throw new Error('Tidak ada respons yang diterima dari Gemini.');
+            throw new Error('Tidak ada respons yang diterima dari Gemini. Silakan coba kirim ulang.');
         }
 
         if (outdatedEdgeWarning) {
@@ -1371,7 +1543,8 @@ async function sendGuruAiChatMessage(e, overridePrompt = null) {
         if (guruChatHistory.length > 24) guruChatHistory = guruChatHistory.slice(-24);
         if (actionsBox) actionsBox.classList.remove('hidden');
     } catch (err) {
-        if (err.name === 'AbortError') {
+        const isUserAbort = !timedOut && (err.name === 'AbortError' || localAbortController.signal.aborted);
+        if (isUserAbort) {
             if (fullReply.trim()) {
                 guruChatReplyStore[replyKey] = fullReply;
                 contentBox.innerHTML = renderChatMarkdownSafe(fullReply) + '<p class="text-[10px] text-slate-400 italic mt-1">(Dihentikan oleh guru)</p>';
@@ -1380,18 +1553,24 @@ async function sendGuruAiChatMessage(e, overridePrompt = null) {
                 contentBox.innerHTML = '<span class="text-slate-400 italic">Permintaan dibatalkan.</span>';
             }
         } else {
+            const displayMsg = timedOut
+                ? 'Koneksi ke Google Gemini membutuhkan waktu terlalu lama (>55 detik). Silakan kirim ulang pertanyaan atau periksa kuota/koneksi internet Anda.'
+                : (err.message || 'Terjadi kesalahan saat menghubungi layanan AI.');
             const needsKeySettings = err.code === 'MISSING_TEACHER_KEY' || err.code === 'INVALID_TEACHER_KEY';
             const needsReload = err.code === 'SESSION_RELOAD_REQUIRED';
             contentBox.innerHTML = `
                 <div class="p-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 border border-rose-200 dark:border-rose-900 text-rose-700 dark:text-rose-300 text-[11px] font-semibold space-y-2">
-                    <div><i class="fa-solid fa-circle-exclamation mr-1"></i> ${escapeHtmlSafe(err.message || 'Terjadi kesalahan saat menghubungi layanan AI.')}</div>
+                    <div><i class="fa-solid fa-circle-exclamation mr-1"></i> ${escapeHtmlSafe(displayMsg)}</div>
                     ${needsKeySettings ? `<button type="button" onclick="openTeacherGeminiSettingsFromChat()" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-extrabold transition"><i class="fa-solid fa-sliders"></i> Buka Pengaturan Gemini</button>` : ''}
                     ${needsReload ? `<button type="button" onclick="window.location.reload()" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-extrabold transition"><i class="fa-solid fa-rotate-right"></i> Muat Ulang Halaman</button>` : ''}
                 </div>
             `;
         }
     } finally {
-        guruChatAbortController = null;
+        clearHardTimeout();
+        if (guruChatAbortController === localAbortController) {
+            guruChatAbortController = null;
+        }
         setGuruChatBusyUI(false);
         messagesEl.scrollTop = messagesEl.scrollHeight;
         if (hasTeacherPersonalGeminiKey()) {
@@ -1418,7 +1597,7 @@ async function invokeGuruChatViaSupabaseEdge({ prompt, history, context, signal 
         data_kelas_aktual: context
     };
 
-    const { data, error } = await db.functions.invoke('ai-advisor', {
+    const invokePromise = db.functions.invoke('ai-advisor', {
         body: {
             action: 'teacher_chat',
             teacher_id: currentUser.id,
@@ -1429,6 +1608,19 @@ async function invokeGuruChatViaSupabaseEdge({ prompt, history, context, signal 
         }
     });
 
+    const abortPromise = new Promise((_, reject) => {
+        if (!signal) return;
+        const onAbort = () => {
+            const abortErr = new Error('Permintaan dibatalkan.');
+            abortErr.name = 'AbortError';
+            reject(abortErr);
+        };
+        if (signal.aborted) return onAbort();
+        signal.addEventListener('abort', onAbort, { once: true });
+    });
+
+    const { data, error } = await Promise.race([invokePromise, abortPromise]);
+
     if (signal?.aborted) {
         const abortErr = new Error('Permintaan dibatalkan.');
         abortErr.name = 'AbortError';
@@ -1436,13 +1628,7 @@ async function invokeGuruChatViaSupabaseEdge({ prompt, history, context, signal 
     }
 
     if (error || !data?.success) {
-        let errMsg = data?.error || error?.message || 'Gagal terhubung ke server AI.';
-        if (error?.context && typeof error.context.json === 'function') {
-            try {
-                const ctxJson = await error.context.clone().json();
-                if (ctxJson?.error) errMsg = ctxJson.error;
-            } catch { /* ignore */ }
-        }
+        const errMsg = await extractSupabaseEdgeErrorMessage(data, error, 'Gagal terhubung ke server AI.');
         const edgeErr = new Error(errMsg);
         if (/api key|pengaturan|tidak valid|ditolak|belum diatur/i.test(errMsg)) {
             edgeErr.code = 'INVALID_TEACHER_KEY';

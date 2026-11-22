@@ -63,10 +63,13 @@ function buildTeacherChatSystemInstruction(context: unknown): string {
   ].join('\n');
 }
 
-async function discoverFlashModel(apiKey: string): Promise<string | null> {
+async function discoverUsableModels(apiKey: string): Promise<string[]> {
   try {
-    const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
-    if (!resp.ok) return null;
+    const resp = await fetch(
+      `https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`,
+      { signal: AbortSignal.timeout(10000) },
+    );
+    if (!resp.ok) return [];
     const data = await resp.json();
     const models = Array.isArray(data?.models) ? data.models : [];
     const usable = models
@@ -75,18 +78,23 @@ async function discoverFlashModel(apiKey: string): Promise<string | null> {
         const name = String(m?.name || '').replace(/^models\//, '');
         return methods.includes('generateContent') &&
           name.startsWith('gemini-') &&
-          !/(1\.0|1\.5|2\.0|embedding|tts|imagen|veo|aqa|vision|image|audio|live)/i.test(name);
+          !/(1\.0|1\.5|embedding|tts|imagen|veo|aqa|vision|image|audio|live|robotics|computer-use)/i.test(name);
       })
       .map((m: Record<string, unknown>) => String(m.name).replace(/^models\//, ''));
-    return (
-      usable.find((n: string) => /^gemini-2\.5-flash$/i.test(n)) ||
-      usable.find((n: string) => /flash/i.test(n) && !/lite|preview|exp/i.test(n)) ||
-      usable.find((n: string) => /flash/i.test(n)) ||
-      usable[0] ||
-      null
-    );
+    const score = (n: string) => {
+      if (/^gemini-2\.5-flash$/i.test(n)) return 100;
+      if (/^gemini-2\.5-flash-lite$/i.test(n)) return 95;
+      if (/^gemini-3.*flash/i.test(n)) return 90;
+      if (/flash/i.test(n) && !/lite|preview|exp|2\.0/i.test(n)) return 85;
+      if (/flash-lite/i.test(n) && !/2\.0/i.test(n)) return 80;
+      if (/flash/i.test(n) && !/2\.0/i.test(n)) return 75;
+      if (/2\.5-pro/i.test(n)) return 70;
+      if (/flash/i.test(n)) return 60;
+      return 40;
+    };
+    return [...new Set(usable)].sort((a, b) => score(b) - score(a));
   } catch {
-    return null;
+    return [];
   }
 }
 
@@ -96,6 +104,9 @@ async function callGeminiGenerate(
 ): Promise<{ text: string; model: string }> {
   const tried = new Set<string>();
   const candidates = [...PREFERRED_MODELS];
+  let discoveredLoaded = false;
+  let lastStatus = 0;
+  let lastErrMsg = '';
 
   for (let i = 0; i < candidates.length; i++) {
     const model = candidates[i];
@@ -103,11 +114,20 @@ async function callGeminiGenerate(
     tried.add(model);
 
     const url = `https://generativelanguage.googleapis.com/v1beta/models/${encodeURIComponent(model)}:generateContent?key=${encodeURIComponent(apiKey)}`;
-    const resp = await fetch(url, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(payload),
-    });
+    let resp: Response;
+    try {
+      resp = await fetch(url, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(payload),
+        signal: AbortSignal.timeout(35000),
+      });
+    } catch {
+      lastStatus = 504;
+      lastErrMsg = 'Permintaan ke Google Gemini melebihi batas waktu. Silakan coba lagi.';
+      if (i < candidates.length - 1) continue;
+      throw new Error(lastErrMsg);
+    }
 
     if (resp.ok) {
       const json = await resp.json();
@@ -123,17 +143,8 @@ async function callGeminiGenerate(
 
     const errJson = await resp.json().catch(() => ({}));
     const errMsg = String(errJson?.error?.message || `HTTP ${resp.status}`);
-
-    if (resp.status === 404 || /NOT_FOUND|not found/i.test(errMsg)) {
-      if (i === candidates.length - 1) {
-        const discovered = await discoverFlashModel(apiKey);
-        if (discovered && !tried.has(discovered)) {
-          candidates.push(discovered);
-          continue;
-        }
-      }
-      continue;
-    }
+    lastStatus = resp.status;
+    lastErrMsg = errMsg;
 
     if (resp.status === 400 && /API_KEY_INVALID|API key not valid/i.test(errMsg)) {
       throw new Error('API Key Gemini pribadi Anda tidak valid. Silakan perbarui di menu Pengaturan.');
@@ -141,13 +152,64 @@ async function callGeminiGenerate(
     if (resp.status === 403) {
       throw new Error('Akses API Key Gemini ditolak. Periksa izin kunci API Anda di Google AI Studio.');
     }
-    if (resp.status === 429) {
-      throw new Error('Kuota Gemini pribadi Anda sedang mencapai batas sementara. Coba lagi beberapa saat lagi.');
+
+    if (resp.status === 404 || resp.status === 429 || resp.status === 503 || /NOT_FOUND|not found|overloaded|high demand|quota/i.test(errMsg)) {
+      if (!discoveredLoaded && i === candidates.length - 1) {
+        discoveredLoaded = true;
+        const discoveredList = await discoverUsableModels(apiKey);
+        for (const m of discoveredList.filter((x) => !tried.has(x)).slice(0, 4)) {
+          candidates.push(m);
+        }
+      }
+      if (i < candidates.length - 1) continue;
+    }
+
+    if (resp.status === 429 || /RESOURCE_EXHAUSTED|quota/i.test(errMsg)) {
+      throw new Error('Kuota akun Gemini pribadi Anda sedang mencapai batas sementara (429). Coba lagi dalam 1 menit atau gunakan API Key dari proyek Google AI Studio lain.');
+    }
+    if (resp.status === 503 || /UNAVAILABLE|high demand|overloaded/i.test(errMsg)) {
+      throw new Error('Server Google Gemini sedang padat sementara (503). Silakan coba kirim ulang beberapa detik lagi.');
     }
     throw new Error(errMsg);
   }
 
-  throw new Error('Model Gemini tidak tersedia untuk API Key Anda.');
+  if (lastStatus === 429 || /RESOURCE_EXHAUSTED|quota/i.test(lastErrMsg)) {
+    throw new Error('Kuota akun Gemini pribadi Anda sedang mencapai batas sementara (429). Coba lagi dalam 1 menit.');
+  }
+  throw new Error(lastErrMsg || 'Model Gemini tidak tersedia untuk API Key Anda.');
+}
+
+async function verifyGeminiKeyZeroQuota(apiKey: string): Promise<string> {
+  const resp = await fetch(`https://generativelanguage.googleapis.com/v1beta/models?key=${encodeURIComponent(apiKey)}`);
+  if (!resp.ok) {
+    const errJson = await resp.json().catch(() => ({}));
+    const msg = String(errJson?.error?.message || `HTTP ${resp.status}`);
+    if (resp.status === 400 || /API_KEY_INVALID|API key not valid/i.test(msg)) {
+      throw new Error('API Key Gemini tidak valid. Pastikan Anda menyalin seluruh kunci (diawali AIza...) tanpa spasi.');
+    }
+    if (resp.status === 403 || /PERMISSION_DENIED/i.test(msg)) {
+      throw new Error('Akses API Key Gemini ditolak. Periksa izin kunci API Anda di Google AI Studio.');
+    }
+    throw new Error(msg);
+  }
+  const data = await resp.json().catch(() => ({}));
+  const models = Array.isArray(data?.models) ? data.models : [];
+  const usable = models
+    .filter((m: Record<string, unknown>) => {
+      const methods = Array.isArray(m?.supportedGenerationMethods) ? (m.supportedGenerationMethods as string[]) : [];
+      const name = String(m?.name || '').replace(/^models\//, '');
+      return methods.includes('generateContent') &&
+        name.startsWith('gemini-') &&
+        !/(1\.0|1\.5|2\.0|embedding|tts|imagen|veo|aqa|vision|image|audio|live)/i.test(name);
+    })
+    .map((m: Record<string, unknown>) => String(m.name).replace(/^models\//, ''));
+  return (
+    usable.find((n: string) => /^gemini-2\.5-flash$/i.test(n)) ||
+    usable.find((n: string) => /flash/i.test(n) && !/lite|preview|exp/i.test(n)) ||
+    usable.find((n: string) => /flash/i.test(n)) ||
+    usable[0] ||
+    'gemini-2.5-flash'
+  );
 }
 
 Deno.serve(async (req) => {
@@ -163,37 +225,35 @@ Deno.serve(async (req) => {
     const supabaseKey = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY') || Deno.env.get('SUPABASE_ANON_KEY') || '';
     const supabase = createClient(supabaseUrl, supabaseKey);
 
-    // 1. Simpan & Uji API Key Guru
+    // 1. Simpan & Uji API Key Guru (verifikasi 0-token via /models agar tidak gagal karena limit harian)
     if (action === 'save_and_test_key') {
       const cleanKey = String(api_key || '').trim();
       if (!teacher_id || !cleanKey) {
-        return jsonResponse({ success: false, error: 'ID guru atau API Key tidak boleh kosong.' }, 400);
+        return jsonResponse({ success: false, error: 'ID guru atau API Key tidak boleh kosong.' }, 200);
       }
-      const testRes = await callGeminiGenerate(cleanKey, {
-        contents: [{ role: 'user', parts: [{ text: 'Balas singkat: OK' }] }],
-      });
+      const verifiedModel = await verifyGeminiKeyZeroQuota(cleanKey);
       const { error: updErr } = await supabase
         .from('app_users')
         .update({ gemini_api_key: cleanKey })
         .eq('id', Number(teacher_id));
       if (updErr) throw new Error(updErr.message);
-      return jsonResponse({ success: true, model: testRes.model });
+      return jsonResponse({ success: true, model: verifiedModel }, 200);
     }
 
     // 2. Hapus API Key Guru
     if (action === 'remove_key') {
-      if (!teacher_id) return jsonResponse({ success: false, error: 'ID guru tidak valid.' }, 400);
+      if (!teacher_id) return jsonResponse({ success: false, error: 'ID guru tidak valid.' }, 200);
       const { error: rmErr } = await supabase
         .from('app_users')
         .update({ gemini_api_key: null })
         .eq('id', Number(teacher_id));
       if (rmErr) throw new Error(rmErr.message);
-      return jsonResponse({ success: true });
+      return jsonResponse({ success: true }, 200);
     }
 
     // Ambil API Key guru dari database
     if (!teacher_id) {
-      return jsonResponse({ success: false, error: 'ID guru tidak valid.' }, 401);
+      return jsonResponse({ success: false, error: 'ID guru tidak valid.' }, 200);
     }
     const { data: userRow, error: userErr } = await supabase
       .from('app_users')
@@ -205,7 +265,7 @@ Deno.serve(async (req) => {
       return jsonResponse({
         success: false,
         error: 'API Key Gemini pribadi Anda belum diatur. Silakan hubungkan di menu Pengaturan.',
-      }, 400);
+      }, 200);
     }
     const teacherKey = String(userRow.gemini_api_key).trim();
 
@@ -217,7 +277,7 @@ Deno.serve(async (req) => {
     if (isTeacherChatMode) {
       const userQuestion = String(message || student_summary?.pertanyaan_guru || '').trim();
       if (!userQuestion) {
-        return jsonResponse({ success: false, error: 'Pertanyaan tidak boleh kosong.' }, 400);
+        return jsonResponse({ success: false, error: 'Pertanyaan tidak boleh kosong.' }, 200);
       }
       const chatContext = context || student_summary?.data_kelas_aktual || {};
       const chatHistory = Array.isArray(history)
@@ -244,7 +304,6 @@ Deno.serve(async (req) => {
           parts: [{ text: buildTeacherChatSystemInstruction(chatContext) }],
         },
         contents,
-        // Tidak membatasi maxOutputTokens secara sempit agar thinking + jawaban utuh tidak terpotong
       });
 
       return jsonResponse({
@@ -286,6 +345,6 @@ Deno.serve(async (req) => {
     return jsonResponse({
       success: false,
       error: err instanceof Error ? err.message : 'Terjadi kesalahan internal pada layanan AI.',
-    }, 500);
+    }, 200);
   }
 });
