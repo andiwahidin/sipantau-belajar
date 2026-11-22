@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v22';
+const CACHE_VERSION = 'v23';
 const SHELL_CACHE = `pantaubelajar-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `pantaubelajar-runtime-${CACHE_VERSION}`;
 
@@ -21,7 +21,7 @@ const APP_SHELL_ASSETS = [
   '/js/guru-kelas-penilaian.js?v=10.4',
   '/js/guru-quiz.js?v=1.0',
   '/js/guru-wali.js?v=10.2',
-  '/js/guru-integrations-chat.js?v=10.2',
+  '/js/guru-integrations-chat.js?v=10.3',
   '/app-siswa.js',
   '/app-siswa.js?v=9.7',
   '/js/siswa-quiz.js?v=1.0',

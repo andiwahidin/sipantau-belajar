@@ -41,9 +41,11 @@ function updateGeminiKeyUI() {
     const btnWrap = document.getElementById('gemini-key-action-buttons');
     if (!badgeEl || !btnWrap || !currentUser) return;
 
-    const hasKey = Boolean(currentUser.gemini_api_key && currentUser.gemini_api_key.trim() !== '');
+    const hasKey = Boolean(currentUser.has_gemini_key || (currentUser.gemini_api_key && String(currentUser.gemini_api_key).trim() !== ''));
     if (hasKey) {
-        const masked = currentUser.gemini_api_key.slice(0, 6) + '••••••••••••••••••••';
+        const masked = currentUser.gemini_api_key
+            ? (String(currentUser.gemini_api_key).slice(0, 6) + '••••••••••••••••••••')
+            : 'tersimpan aman di server';
         if (inpEl) inpEl.placeholder = `Kunci Aktif: ${masked} (tempel kunci baru untuk mengganti)`;
         badgeEl.innerHTML = `<span class="inline-flex items-center gap-1.5 px-3 py-1 rounded-full text-[11px] font-extrabold bg-emerald-100 text-emerald-800 border border-emerald-200">✅ AI Mandiri Aktif</span>`;
         btnWrap.innerHTML = `
@@ -185,17 +187,21 @@ function showToast(msg, type = 'success') {
     setTimeout(() => t.classList.add('hidden'), 3500);
 }
 
-// ==================== 13. CHATBOT ASISTEN AI GEMINI (DASHBOARD GURU) ====================
+// ==================== 13. CHATBOT ASISTEN AI GEMINI (DASHBOARD GURU — KOMPREHENSIF) ====================
 let guruChatHistory = [];
 let guruChatAbortController = null;
 let guruChatIsStreaming = false;
 let guruChatInitialized = false;
 let guruChatReplyStore = {};
 let guruChatReplySeq = 0;
-let guruChatUseSupabaseEdge = false;
+let guruChatIsStaticHost = null; // null = belum diuji, true = static host (404 /api), false = server Express aktif
+let guruAiExtraDataCache = { key: null, ts: 0, otherClasses: [], waliBinaan: [] };
 
 function hasTeacherPersonalGeminiKey() {
-    return Boolean(currentUser?.id && currentUser?.gemini_api_key && String(currentUser.gemini_api_key).trim() !== '');
+    return Boolean(
+        currentUser?.id &&
+        (currentUser?.has_gemini_key || (currentUser?.gemini_api_key && String(currentUser.gemini_api_key).trim() !== ''))
+    );
 }
 
 function openTeacherGeminiSettingsFromChat() {
@@ -223,7 +229,10 @@ function updateGuruChatContextBadge() {
     const cls = classesCache.find(c => Number(c.id) === Number(activeClassId));
     const amp = getActiveAmpuan();
     if (!cls || !amp) {
-        el.innerText = '✨ Gemini Pribadi • Pilih kelas & mapel';
+        const totalAmp = Array.isArray(ampuanCache) ? ampuanCache.length : 0;
+        el.innerText = totalAmp > 0
+            ? `✨ Gemini Pribadi • ${totalAmp} Kelas/Mapel siap dianalisis`
+            : '✨ Gemini Pribadi • Pilih kelas & mapel';
         return;
     }
     el.innerText = `✨ Gemini Pribadi • ${cls.nama_kelas} • ${amp.mapel} • ${studentsCache.length} Siswa`;
@@ -239,7 +248,7 @@ function refreshGuruChatConnectionState() {
     if (input) {
         input.disabled = guruChatIsStreaming || !connected;
         input.placeholder = connected
-            ? 'Tanya statistik kelas, tugas, atau saran bimbingan siswa...'
+            ? 'Tanya nama siswa, tunggakan tugas, kehadiran, kuis, atau perbandingan kelas...'
             : 'Hubungkan Gemini pribadi di menu Pengaturan terlebih dahulu...';
     }
     if (sendBtn) {
@@ -255,25 +264,432 @@ function refreshGuruChatConnectionState() {
     }
 }
 
-function buildGuruDashboardChatContext() {
+function stripHtmlToShortText(html, maxLen = 180) {
+    const plain = String(html || '')
+        .replace(/<[^>]+>/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+    return plain.length > maxLen ? plain.slice(0, maxLen) + '…' : plain;
+}
+
+function normalizeSearchName(str) {
+    return String(str || '')
+        .toLowerCase()
+        .replace(/[^a-z0-9\s]/g, ' ')
+        .replace(/\s+/g, ' ')
+        .trim();
+}
+
+function scoreHasSubmission(sc) {
+    if (!sc) return false;
+    return sc.status_kumpul === true || sc.status_pengajuan === 'approved' || hasFilledScore(sc);
+}
+
+async function fetchGuruAiExtraCrossData() {
+    if (!currentUser?.id) return { otherClasses: [], waliBinaan: [] };
+    const periodKey = activePeriodName || currentDatePeriodName || '';
+    const cacheKey = `${currentUser.id}|${activeClassId || 0}|${activeAmpuanId || 0}|${periodKey}`;
+    if (guruAiExtraDataCache.key === cacheKey && (Date.now() - guruAiExtraDataCache.ts) < 45000) {
+        return {
+            otherClasses: guruAiExtraDataCache.otherClasses,
+            waliBinaan: guruAiExtraDataCache.waliBinaan
+        };
+    }
+
+    const otherAmpuanList = (ampuanCache || []).filter(a => Number(a.id) !== Number(activeAmpuanId));
+    const otherClassIds = [...new Set(otherAmpuanList.map(a => Number(a.class_id)).filter(Boolean))];
+
+    const [otherStuRes, otherAssRes, otherAttRes, binRes] = await Promise.all([
+        otherClassIds.length
+            ? db.from('students').select('id, class_id, nisn, nama').in('class_id', otherClassIds).order('nama')
+            : Promise.resolve({ data: [] }),
+        otherClassIds.length
+            ? db.from('assessments').select('id, class_id, mapel, periode, judul, kategori, deadline').in('class_id', otherClassIds)
+            : Promise.resolve({ data: [] }),
+        otherClassIds.length
+            ? db.from('attendance_logs').select('class_id, student_id, mapel, periode, tanggal, status').in('class_id', otherClassIds)
+            : Promise.resolve({ data: [] }),
+        db.from('wali_binaan').select('student_id').eq('teacher_id', currentUser.id)
+    ]);
+
+    const otherStudents = otherStuRes.data || [];
+    const otherAssessments = (otherAssRes.data || []).filter(a => matchesActivePeriod(a.periode));
+    const otherAttLogs = (otherAttRes.data || []).filter(l => matchesActivePeriod(l.periode));
+    const binaanIds = [...new Set((binRes.data || []).map(x => Number(x.student_id)).filter(Boolean))];
+
+    // Query scores untuk kelas lain + data lengkap siswa binaan Guru Wali secara paralel
+    const otherAssIds = otherAssessments.map(a => a.id);
+    const [otherScoresRes, waliStuRes, waliSetRes, waliUsrRes, waliAssRes, waliScRes, waliLogRes, waliRecRes] = await Promise.all([
+        otherAssIds.length
+            ? db.from('scores').select('assessment_id, student_id, nilai, status_kumpul, status_pengajuan').in('assessment_id', otherAssIds)
+            : Promise.resolve({ data: [] }),
+        binaanIds.length
+            ? db.from('students').select('id, class_id, nisn, nama, classes(nama_kelas)').in('id', binaanIds).order('nama')
+            : Promise.resolve({ data: [] }),
+        binaanIds.length
+            ? db.from('teacher_settings').select('id, teacher_id, class_id, mapel, kkm, w_absen, w_tugas, w_bab, w_uas, p_hadir, p_sakit, p_izin, p_alpa')
+            : Promise.resolve({ data: [] }),
+        binaanIds.length
+            ? db.from('app_users').select('id, nama_lengkap')
+            : Promise.resolve({ data: [] }),
+        binaanIds.length
+            ? db.from('assessments').select('id, class_id, mapel, periode, judul, kategori, deadline')
+            : Promise.resolve({ data: [] }),
+        binaanIds.length
+            ? db.from('scores').select('assessment_id, student_id, nilai, status_kumpul, status_pengajuan').in('student_id', binaanIds)
+            : Promise.resolve({ data: [] }),
+        binaanIds.length
+            ? db.from('attendance_logs').select('student_id, mapel, periode, tanggal, status').in('student_id', binaanIds)
+            : Promise.resolve({ data: [] }),
+        binaanIds.length
+            ? db.from('attendance').select('student_id, mapel, periode, hadir, sakit, izin, alpa').in('student_id', binaanIds)
+            : Promise.resolve({ data: [] })
+    ]);
+
+    const otherScores = otherScoresRes.data || [];
+
+    // Susun ringkasan kelas & mapel lain yang diampu guru
+    const otherClasses = otherAmpuanList.map(amp => {
+        const cid = Number(amp.class_id);
+        const clsObj = classesCache.find(c => Number(c.id) === cid);
+        const clsStudents = otherStudents.filter(s => Number(s.class_id) === cid);
+        const clsAssessments = otherAssessments.filter(a => Number(a.class_id) === cid && String(a.mapel || '').toLowerCase() === String(amp.mapel || '').toLowerCase());
+        const clsAtt = otherAttLogs.filter(l => Number(l.class_id) === cid && (!l.mapel || String(l.mapel).toLowerCase() === String(amp.mapel || '').toLowerCase()));
+
+        let h = 0, s = 0, i = 0, a = 0;
+        clsAtt.forEach(lg => {
+            if (lg.status === 'H') h++;
+            else if (lg.status === 'S') s++;
+            else if (lg.status === 'I') i++;
+            else if (lg.status === 'A') a++;
+        });
+        const totAtt = h + s + i + a;
+        const attPct = totAtt > 0 ? Number(((h / totAtt) * 100).toFixed(1)) : 100;
+
+        let totalDonePairs = 0;
+        const totalExpectedPairs = clsStudents.length * clsAssessments.length;
+        let scoreSum = 0, scoreCount = 0;
+
+        const ringkasanSiswa = clsStudents.map(stu => {
+            const belum = [];
+            let stuSum = 0, stuGraded = 0;
+            clsAssessments.forEach(ass => {
+                const sc = otherScores.find(x => Number(x.assessment_id) === Number(ass.id) && Number(x.student_id) === Number(stu.id));
+                if (scoreHasSubmission(sc)) {
+                    totalDonePairs++;
+                } else {
+                    belum.push(ass.judul);
+                }
+                if (hasFilledScore(sc)) {
+                    const val = Number(sc.nilai);
+                    stuSum += val;
+                    stuGraded++;
+                    scoreSum += val;
+                    scoreCount++;
+                }
+            });
+            return {
+                nama: stu.nama,
+                nisn: stu.nisn,
+                rataNilai: stuGraded > 0 ? Number((stuSum / stuGraded).toFixed(1)) : null,
+                tugasSelesai: clsAssessments.length - belum.length,
+                totalTugas: clsAssessments.length,
+                tugasBelumSelesai: belum
+            };
+        });
+
+        return {
+            kelas: clsObj?.nama_kelas || `Kelas #${cid}`,
+            mapel: amp.mapel,
+            kkm: Number(amp.kkm || 75),
+            totalSiswa: clsStudents.length,
+            totalPenilaian: clsAssessments.length,
+            ketuntasanTugasPct: totalExpectedPairs > 0 ? Number(((totalDonePairs / totalExpectedPairs) * 100).toFixed(1)) : 0,
+            rataRataNilaiTugas: scoreCount > 0 ? Number((scoreSum / scoreCount).toFixed(1)) : null,
+            kehadiranPct: attPct,
+            rekapKehadiran: { hadir: h, sakit: s, izin: i, alpa: a },
+            daftarPenilaian: clsAssessments.map(as => as.judul),
+            ringkasanSiswa
+        };
+    });
+
+    // Susun data komprehensif siswa binaan Guru Wali lintas kelas & lintas mapel
+    const waliStudents = waliStuRes.data || [];
+    const waliSettings = waliSetRes.data || [];
+    const waliUsers = waliUsrRes.data || [];
+    const waliAssessments = (waliAssRes.data || []).filter(a => matchesActivePeriod(a.periode));
+    const waliScores = waliScRes.data || [];
+    const waliLogs = (waliLogRes.data || []).filter(l => matchesActivePeriod(l.periode));
+    const waliRecaps = (waliRecRes.data || []).filter(r => matchesActivePeriod(r.periode));
+
+    const waliBinaan = waliStudents.map(stu => {
+        const sid = Number(stu.id);
+        const cid = Number(stu.class_id);
+        const clsSettings = waliSettings.filter(st => Number(st.class_id) === cid);
+        const stuScores = waliScores.filter(sc => Number(sc.student_id) === sid);
+        const stuLogs = waliLogs.filter(lg => Number(lg.student_id) === sid);
+        const stuRecaps = waliRecaps.filter(rc => Number(rc.student_id) === sid);
+
+        let h = 0, s = 0, i = 0, a = 0;
+        const riwayatKetidakhadiran = [];
+        if (stuLogs.length > 0) {
+            stuLogs.forEach(lg => {
+                if (lg.status === 'H') h++;
+                else if (lg.status === 'S') { s++; riwayatKetidakhadiran.push({ tanggal: lg.tanggal, status: 'Sakit', mapel: lg.mapel || '-' }); }
+                else if (lg.status === 'I') { i++; riwayatKetidakhadiran.push({ tanggal: lg.tanggal, status: 'Izin', mapel: lg.mapel || '-' }); }
+                else if (lg.status === 'A') { a++; riwayatKetidakhadiran.push({ tanggal: lg.tanggal, status: 'Alpa', mapel: lg.mapel || '-' }); }
+            });
+        } else if (stuRecaps.length > 0) {
+            stuRecaps.forEach(rc => {
+                h += Number(rc.hadir || 0);
+                s += Number(rc.sakit || 0);
+                i += Number(rc.izin || 0);
+                a += Number(rc.alpa || 0);
+            });
+        }
+        const totalPert = h + s + i + a;
+        const attRate = totalPert > 0 ? Number(((h / totalPert) * 100).toFixed(1)) : 100;
+
+        let sumFinal = 0, gradedSubjects = 0, totalAssAll = 0, totalDoneAll = 0;
+        const daftarMapel = clsSettings.map(st => {
+            const teacherObj = waliUsers.find(u => Number(u.id) === Number(st.teacher_id));
+            const mapelAss = waliAssessments.filter(as => Number(as.class_id) === cid && String(as.mapel || '').toLowerCase() === String(st.mapel || '').toLowerCase());
+            const belum = [];
+            let doneCount = 0;
+            let sumTgs = 0, cTgs = 0, sumBab = 0, cBab = 0, sumSmt = 0, cSmt = 0;
+
+            mapelAss.forEach(as => {
+                const sc = stuScores.find(x => Number(x.assessment_id) === Number(as.id));
+                if (scoreHasSubmission(sc)) doneCount++;
+                else belum.push(as.judul);
+
+                if (hasFilledScore(sc)) {
+                    const cat = normalizeKategori(as.kategori);
+                    const val = Number(sc.nilai);
+                    if (cat === 'ujian_bab') { sumBab += val; cBab++; }
+                    else if (cat === 'ujian_semester') { sumSmt += val; cSmt++; }
+                    else { sumTgs += val; cTgs++; }
+                }
+            });
+
+            totalAssAll += mapelAss.length;
+            totalDoneAll += doneCount;
+
+            let activeW = 0, weightedSum = 0;
+            if (cTgs > 0 && Number(st.w_tugas) > 0) { weightedSum += (sumTgs / cTgs) * Number(st.w_tugas); activeW += Number(st.w_tugas); }
+            if (cBab > 0 && Number(st.w_bab) > 0) { weightedSum += (sumBab / cBab) * Number(st.w_bab); activeW += Number(st.w_bab); }
+            if (cSmt > 0 && Number(st.w_uas) > 0) { weightedSum += (sumSmt / cSmt) * Number(st.w_uas); activeW += Number(st.w_uas); }
+            if (totalPert > 0 && Number(st.w_absen) > 0) { weightedSum += attRate * Number(st.w_absen); activeW += Number(st.w_absen); }
+
+            const finalVal = activeW > 0 ? Number((weightedSum / activeW).toFixed(1)) : null;
+            if (finalVal !== null) { sumFinal += finalVal; gradedSubjects++; }
+            const kkmVal = Number(st.kkm || 75);
+
+            return {
+                mapel: st.mapel,
+                guru: teacherObj?.nama_lengkap || '-',
+                kkm: kkmVal,
+                nilaiAkhir: finalVal,
+                status: finalVal === null ? 'BELUM_ADA_NILAI' : (finalVal >= kkmVal ? 'TUNTAS' : 'BELUM_TUNTAS_KKM'),
+                tugasSelesai: doneCount,
+                totalTugas: mapelAss.length,
+                tugasBelumSelesai: belum
+            };
+        });
+
+        return {
+            nama: stu.nama,
+            nisn: stu.nisn,
+            kelas: stu.classes?.nama_kelas || classesCache.find(c => Number(c.id) === cid)?.nama_kelas || '-',
+            kehadiranPct: attRate,
+            hadir: h,
+            sakit: s,
+            izin: i,
+            alpa: a,
+            rataRataLintasMapel: gradedSubjects > 0 ? Number((sumFinal / gradedSubjects).toFixed(1)) : null,
+            tugasSelesaiSemuaMapel: totalDoneAll,
+            totalTugasSemuaMapel: totalAssAll,
+            daftarMapel,
+            riwayatKetidakhadiran: riwayatKetidakhadiran.slice(-25)
+        };
+    });
+
+    guruAiExtraDataCache = { key: cacheKey, ts: Date.now(), otherClasses, waliBinaan };
+    return { otherClasses, waliBinaan };
+}
+
+function extractMentionedStudents(userPrompt, activeStudents, otherClasses, waliBinaan) {
+    const qNorm = normalizeSearchName(userPrompt);
+    if (!qNorm || qNorm.length < 3) return [];
+
+    const qTokens = qNorm.split(' ').filter(t => t.length >= 3);
+    const matches = [];
+    const seenKeys = new Set();
+
+    const isNameMatch = (nama, nisn) => {
+        const nNorm = normalizeSearchName(nama);
+        if (!nNorm) return false;
+        if (nisn && qNorm.includes(String(nisn).toLowerCase())) return true;
+        if (qNorm.includes(nNorm)) return true;
+
+        const nameParts = nNorm.split(' ').filter(p => p.length >= 3);
+        if (nameParts.length >= 2) {
+            const firstTwo = `${nameParts[0]} ${nameParts[1]}`;
+            if (qNorm.includes(firstTwo)) return true;
+        }
+        // Cocokkan jika minimal 2 kata nama muncul di prompt, atau 1 kata unik (>=5 huruf) muncul persis sebagai token
+        const matchedParts = nameParts.filter(p => qTokens.includes(p));
+        if (matchedParts.length >= 2) return true;
+        if (matchedParts.length === 1 && matchedParts[0].length >= 5) return true;
+        return false;
+    };
+
+    (activeStudents || []).forEach(stu => {
+        if (isNameMatch(stu.nama, stu.nisn)) {
+            const k = `active_${stu.nisn || stu.nama}`;
+            if (!seenKeys.has(k)) {
+                seenKeys.add(k);
+                matches.push({ sumber: 'kelas_aktif', ...stu });
+            }
+        }
+    });
+
+    (otherClasses || []).forEach(oc => {
+        (oc.ringkasanSiswa || []).forEach(stu => {
+            if (isNameMatch(stu.nama, stu.nisn)) {
+                const k = `other_${oc.kelas}_${oc.mapel}_${stu.nisn || stu.nama}`;
+                if (!seenKeys.has(k)) {
+                    seenKeys.add(k);
+                    matches.push({ sumber: `kelas_lain (${oc.kelas} - ${oc.mapel})`, ...stu });
+                }
+            }
+        });
+    });
+
+    (waliBinaan || []).forEach(wb => {
+        if (isNameMatch(wb.nama, wb.nisn)) {
+            const k = `wali_${wb.nisn || wb.nama}`;
+            if (!seenKeys.has(k)) {
+                seenKeys.add(k);
+                matches.push({ sumber: 'siswa_binaan_guru_wali', ...wb });
+            }
+        }
+    });
+
+    return matches.slice(0, 8);
+}
+
+async function buildComprehensiveGuruAiContext(userPrompt = '') {
     const cls = classesCache.find(c => Number(c.id) === Number(activeClassId));
     const amp = getActiveAmpuan();
     const kkm = Number(amp?.kkm || 75);
 
+    let extraData = { otherClasses: [], waliBinaan: [] };
+    try {
+        extraData = await fetchGuruAiExtraCrossData();
+    } catch {
+        extraData = { otherClasses: [], waliBinaan: [] };
+    }
+
     if (!activeClassId || !cls || !amp) {
+        const fokus = extractMentionedStudents(userPrompt, [], extraData.otherClasses, extraData.waliBinaan);
         return {
             status: 'belum_ada_kelas_aktif',
             guru: currentUser?.nama_lengkap || 'Guru',
-            periode: activePeriodName || currentDatePeriodName || '-'
+            periode: activePeriodName || currentDatePeriodName || '-',
+            ...(fokus.length ? { fokusSiswaDisebut: fokus } : {}),
+            ringkasanKelasLainDiampu: extraData.otherClasses,
+            siswaBinaanGuruWali: extraData.waliBinaan
         };
     }
 
+    // Index cepat scores & attendance_logs & material_reads
+    const scoreByAssStu = new Map();
+    scoresCache.forEach(sc => {
+        scoreByAssStu.set(`${Number(sc.assessment_id)}_${Number(sc.student_id)}`, sc);
+    });
+
+    const publishedMaterials = materialsCache.filter(m => m.tampil_publik !== false);
+    const readSetByMaterial = new Map();
+    materialReadsCache.forEach(mr => {
+        const mid = Number(mr.material_id);
+        if (!readSetByMaterial.has(mid)) readSetByMaterial.set(mid, new Set());
+        readSetByMaterial.get(mid).add(Number(mr.student_id));
+    });
+
+    // 1. Daftar Penilaian Lengkap (SEMUA penilaian, tidak dipotong)
+    let totalUngradedEssaysClass = 0;
+    const daftarPenilaianLengkap = assessmentsCache.map(a => {
+        const quizData = typeof parseQuizDataSafe === 'function' ? parseQuizDataSafe(a.quiz_data) : null;
+        const isQuiz = Boolean(quizData && Array.isArray(quizData.questions) && quizData.questions.length > 0);
+        const siswaBelumKumpul = [];
+        const siswaPending = [];
+        const siswaPerluRevisi = [];
+        const siswaEsaiBelumDinilai = [];
+        const gradedVals = [];
+        let submittedCount = 0;
+
+        studentsCache.forEach(s => {
+            const sc = scoreByAssStu.get(`${Number(a.id)}_${Number(s.id)}`);
+            const isDone = scoreHasSubmission(sc);
+            const isPending = sc?.status_pengajuan === 'pending' && !isDone;
+            const isRejected = sc?.status_pengajuan === 'rejected';
+
+            if (isDone) {
+                submittedCount++;
+            } else {
+                siswaBelumKumpul.push(s.nama);
+            }
+            if (isPending) siswaPending.push(s.nama);
+            if (isRejected) siswaPerluRevisi.push(s.nama);
+
+            if (hasFilledScore(sc)) {
+                gradedVals.push(Number(sc.nilai));
+            }
+            if (isQuiz && sc?.quiz_answers && typeof parseQuizDataSafe === 'function' && typeof getQuizPendingEssayCount === 'function') {
+                const attempt = parseQuizDataSafe(sc.quiz_answers);
+                const pendingEssay = getQuizPendingEssayCount(attempt);
+                if (pendingEssay > 0) {
+                    siswaEsaiBelumDinilai.push(`${s.nama} (${pendingEssay} esai)`);
+                    totalUngradedEssaysClass += pendingEssay;
+                }
+            }
+        });
+
+        const avgScore = gradedVals.length
+            ? Number((gradedVals.reduce((acc, v) => acc + v, 0) / gradedVals.length).toFixed(1))
+            : null;
+
+        return {
+            judul: a.judul,
+            kategori: getKategoriLabel(a.kategori),
+            tipeKerja: a.tipe_kerja === 'kelompok' ? 'kelompok' : 'individu',
+            jenis: isQuiz ? 'kuis_online' : 'tugas_biasa',
+            ...(isQuiz ? { jumlahSoalKuis: quizData.questions.length, durasiMenit: Number(quizData.duration_minutes || 0) } : {}),
+            tenggat: a.deadline || null,
+            terkumpul: submittedCount,
+            belumKumpul: siswaBelumKumpul.length,
+            menungguReview: siswaPending.length,
+            perluRevisi: siswaPerluRevisi.length,
+            esaiBelumDinilai: siswaEsaiBelumDinilai.length,
+            rataRataNilai: avgScore,
+            nilaiTertinggi: gradedVals.length ? Math.max(...gradedVals) : null,
+            nilaiTerendah: gradedVals.length ? Math.min(...gradedVals) : null,
+            siswaBelumKumpul,
+            ...(siswaPending.length ? { siswaPending } : {}),
+            ...(siswaPerluRevisi.length ? { siswaPerluRevisi } : {}),
+            ...(siswaEsaiBelumDinilai.length ? { siswaEsaiBelumDinilai } : {})
+        };
+    });
+
+    // 2. Profil Lengkap SEMUA Siswa Kelas Aktif (tidak dipotong)
     let sumAttRate = 0, sumFinal = 0, sumDoneTasks = 0, sumTotalTasks = 0;
     let totalH = 0, totalS = 0, totalI = 0, totalA = 0;
-    let tuntasCount = 0;
+    let tuntasCount = 0, perluPerhatianCount = 0;
 
-    const studentDetails = studentsCache.map(s => {
-        const m = computeStudentMetrics(s.id);
+    const dataSiswaLengkap = studentsCache.map(s => {
+        const sid = Number(s.id);
+        const m = computeStudentMetrics(sid);
         sumAttRate += m.attRate;
         sumFinal += m.finalScore;
         sumDoneTasks += m.doneTasks;
@@ -282,15 +698,72 @@ function buildGuruDashboardChatContext() {
         totalS += m.s;
         totalI += m.i;
         totalA += m.a;
+
         const isTuntas = m.finalScore >= m.kkm;
         if (isTuntas) tuntasCount++;
 
-        const missingTasks = Math.max(0, m.totalTasks - m.doneTasks);
-        const needsAttention = !isTuntas || m.attRate < 85 || missingTasks > 0;
+        const tugasBelumSelesai = [];
+        const tugasPending = [];
+        const tugasRevisi = [];
+        const esaiBelumDinilai = [];
+        const rincianNilaiTugas = [];
+
+        assessmentsCache.forEach(a => {
+            const sc = scoreByAssStu.get(`${Number(a.id)}_${sid}`);
+            const isDone = scoreHasSubmission(sc);
+            const isPending = sc?.status_pengajuan === 'pending' && !isDone;
+            const isRejected = sc?.status_pengajuan === 'rejected';
+
+            if (!isDone) {
+                tugasBelumSelesai.push(a.judul);
+            }
+            if (isPending) {
+                tugasPending.push(a.judul);
+            }
+            if (isRejected) {
+                tugasRevisi.push({
+                    judul: a.judul,
+                    catatanGuru: sc?.catatan_guru || 'Perlu revisi'
+                });
+            }
+            if (hasFilledScore(sc) || isDone) {
+                const entry = {
+                    judul: a.judul,
+                    nilai: hasFilledScore(sc) ? Number(sc.nilai) : 'belum_dinilai'
+                };
+                if (sc?.nama_kelompok) entry.kelompok = sc.nama_kelompok;
+                rincianNilaiTugas.push(entry);
+            }
+            if (sc?.quiz_answers && typeof parseQuizDataSafe === 'function' && typeof getQuizPendingEssayCount === 'function') {
+                const attempt = parseQuizDataSafe(sc.quiz_answers);
+                if (getQuizPendingEssayCount(attempt) > 0) {
+                    esaiBelumDinilai.push(a.judul);
+                }
+            }
+        });
+
+        const riwayatKetidakhadiran = attLogsCache
+            .filter(lg => Number(lg.student_id) === sid && lg.status && lg.status !== 'H')
+            .sort((x, y) => String(y.tanggal || '').localeCompare(String(x.tanggal || '')))
+            .map(lg => ({
+                tanggal: lg.tanggal,
+                status: lg.status === 'S' ? 'Sakit' : (lg.status === 'I' ? 'Izin' : 'Alpa')
+            }));
+
+        const materiBelumDibaca = materialReadsTableAvailable
+            ? publishedMaterials
+                .filter(mat => !(readSetByMaterial.get(Number(mat.id))?.has(sid)))
+                .map(mat => mat.judul)
+            : [];
+
+        const needsAttention = !isTuntas || m.attRate < 85 || tugasBelumSelesai.length > 0;
+        if (needsAttention) perluPerhatianCount++;
 
         return {
             nama: s.nama,
             nisn: s.nisn,
+            nilaiAkhir: Number(m.finalScore.toFixed(1)),
+            status: isTuntas ? 'TUNTAS' : 'BELUM_TUNTAS_KKM',
             kehadiranPct: Number(m.attRate.toFixed(1)),
             hadir: m.h,
             sakit: m.s,
@@ -298,17 +771,21 @@ function buildGuruDashboardChatContext() {
             alpa: m.a,
             tugasSelesai: m.doneTasks,
             totalTugas: m.totalTasks,
-            tunggakanTugas: missingTasks,
+            tunggakanTugas: tugasBelumSelesai.length,
             rataTugas: Number(m.avgTugas.toFixed(1)),
             rataUjianBab: Number(m.avgBab.toFixed(1)),
             rataUjianSemester: Number(m.avgSmt.toFixed(1)),
-            nilaiAkhir: Number(m.finalScore.toFixed(1)),
-            status: isTuntas ? 'TUNTAS' : 'PERLU_BIMBINGAN',
-            needsAttention
+            tugasBelumSelesai,
+            ...(tugasPending.length ? { tugasPending } : {}),
+            ...(tugasRevisi.length ? { tugasRevisi } : {}),
+            ...(esaiBelumDinilai.length ? { esaiBelumDinilai } : {}),
+            rincianNilaiTugas,
+            ...(riwayatKetidakhadiran.length ? { riwayatKetidakhadiran } : {}),
+            ...(materiBelumDibaca.length ? { materiBelumDibaca } : {})
         };
     });
 
-    const nStu = studentDetails.length;
+    const nStu = dataSiswaLengkap.length;
     const avgAttRate = nStu ? Number((sumAttRate / nStu).toFixed(1)) : 100;
     const avgFinal = nStu ? Number((sumFinal / nStu).toFixed(1)) : 0;
     const taskCompletionPct = sumTotalTasks ? Number(((sumDoneTasks / sumTotalTasks) * 100).toFixed(1)) : 0;
@@ -319,66 +796,111 @@ function buildGuruDashboardChatContext() {
         (sc.status_pengajuan === 'pending' || ((sc.status_kumpul === true || sc.status_pengajuan === 'approved') && !hasFilledScore(sc)))
     ).length;
 
-    const daftarPenilaian = assessmentsCache.slice(0, 15).map(a => {
-        const relScores = scoresCache.filter(sc => Number(sc.assessment_id) === Number(a.id));
-        const submittedCount = relScores.filter(sc => sc.status_kumpul === true || sc.status_pengajuan === 'approved' || hasFilledScore(sc)).length;
-        const gradedScores = relScores.filter(sc => hasFilledScore(sc)).map(sc => Number(sc.nilai));
-        const avgScore = gradedScores.length ? Number((gradedScores.reduce((acc, v) => acc + v, 0) / gradedScores.length).toFixed(1)) : null;
+    // 3. Rekap Kehadiran Harian per Tanggal
+    const studentNameById = new Map(studentsCache.map(s => [Number(s.id), s.nama]));
+    const attByDateMap = new Map();
+    attLogsCache.forEach(lg => {
+        const dt = String(lg.tanggal || '');
+        if (!dt) return;
+        if (!attByDateMap.has(dt)) {
+            attByDateMap.set(dt, { tanggal: dt, hadir: 0, sakit: 0, izin: 0, alpa: 0, siswaSakit: [], siswaIzin: [], siswaAlpa: [] });
+        }
+        const bucket = attByDateMap.get(dt);
+        const sName = studentNameById.get(Number(lg.student_id)) || `Siswa #${lg.student_id}`;
+        if (lg.status === 'H') bucket.hadir++;
+        else if (lg.status === 'S') { bucket.sakit++; bucket.siswaSakit.push(sName); }
+        else if (lg.status === 'I') { bucket.izin++; bucket.siswaIzin.push(sName); }
+        else if (lg.status === 'A') { bucket.alpa++; bucket.siswaAlpa.push(sName); }
+    });
+    const rekapKehadiranHarian = [...attByDateMap.values()]
+        .sort((a, b) => b.tanggal.localeCompare(a.tanggal))
+        .slice(0, 45);
+
+    // 4. Materi & Progres Baca
+    const materiDanProgresBaca = materialsCache.map(mat => {
+        const readSet = readSetByMaterial.get(Number(mat.id)) || new Set();
+        const belumBaca = materialReadsTableAvailable
+            ? studentsCache.filter(s => !readSet.has(Number(s.id))).map(s => s.nama)
+            : [];
         return {
-            judul: a.judul,
-            kategori: getKategoriLabel(a.kategori),
-            tenggat: a.deadline || null,
-            terkumpul: submittedCount,
-            belumKumpul: Math.max(0, nStu - submittedCount),
-            rataRataNilai: avgScore
+            judul: mat.judul,
+            publik: mat.tampil_publik !== false,
+            jumlahPembaca: readSet.size,
+            totalSiswa: nStu,
+            ...(materialReadsTableAvailable ? { siswaBelumBaca: belumBaca } : {})
         };
     });
 
-    const siswaPrioritasBimbingan = studentDetails
-        .filter(s => s.needsAttention)
-        .sort((a, b) => a.nilaiAkhir - b.nilaiAkhir || b.tunggakanTugas - a.tunggakanTugas)
-        .slice(0, 20)
-        .map(({ needsAttention, ...rest }) => rest);
+    // 5. Pengumuman & Diskusi
+    const pengumumanDanDiskusi = announcementsCache.slice(0, 15).map(an => {
+        const coms = announcementCommentsCache.filter(c => Number(c.announcement_id) === Number(an.id));
+        return {
+            judul: an.judul,
+            ringkasan: stripHtmlToShortText(an.isi, 140),
+            tanggal: an.created_at ? String(an.created_at).slice(0, 10) : null,
+            jumlahKomentar: coms.length,
+            komentarTerbaru: coms.slice(-3).map(c => `${c.author_name} (${c.author_role}): ${stripHtmlToShortText(c.komentar, 100)}`)
+        };
+    });
 
-    const siswaBerprestasi = [...studentDetails]
-        .sort((a, b) => b.nilaiAkhir - a.nilaiAkhir)
-        .slice(0, 5)
-        .map(s => ({ nama: s.nama, nilaiAkhir: s.nilaiAkhir, kehadiranPct: s.kehadiranPct }));
+    // 6. Smart Entity Extractor: fokus siswa yang disebut guru pada pertanyaan
+    const fokusSiswaDisebut = extractMentionedStudents(
+        userPrompt,
+        dataSiswaLengkap,
+        extraData.otherClasses,
+        extraData.waliBinaan
+    );
 
-    const ringkasanSemuaSiswa = studentDetails.slice(0, 45).map(s => ({
-        nama: s.nama,
-        nilaiAkhir: s.nilaiAkhir,
-        kehadiranPct: s.kehadiranPct,
-        tugas: `${s.tugasSelesai}/${s.totalTugas}`,
-        alpa: s.alpa,
-        status: s.status
-    }));
+    const publishedFinalGradesCount = finalGradesCache.filter(f => f.is_published === true).length;
 
     return {
-        guru: currentUser?.nama_lengkap || 'Guru',
-        kelas: cls.nama_kelas,
-        mapel: amp.mapel,
-        periode: activePeriodName || currentDatePeriodName || '-',
-        kkm,
-        ringkasanKelas: {
+        ...(fokusSiswaDisebut.length ? { fokusSiswaDisebut } : {}),
+        metaKelasAktif: {
+            guru: currentUser?.nama_lengkap || 'Guru',
+            kelas: cls.nama_kelas,
+            mapel: amp.mapel,
+            periode: activePeriodName || currentDatePeriodName || '-',
+            kkm,
+            bobot: {
+                absen: Number(amp.w_absen ?? 10),
+                tugas: Number(amp.w_tugas ?? 30),
+                ujianBab: Number(amp.w_bab ?? 30),
+                ujianSemester: Number(amp.w_uas ?? 30)
+            },
+            poinKehadiran: {
+                hadir: Number(amp.p_hadir ?? 100),
+                sakit: Number(amp.p_sakit ?? 80),
+                izin: Number(amp.p_izin ?? 80),
+                alpa: Number(amp.p_alpa ?? 0)
+            },
+            raporNilaiAkhirDipublikasikan: publishedFinalGradesCount
+        },
+        ringkasanKelasAktif: {
             totalSiswa: nStu,
             rataRataKehadiranPct: avgAttRate,
             totalHadir: totalH,
             totalSakit: totalS,
             totalIzin: totalI,
             totalAlpa: totalA,
+            totalPertemuanTercatat: rekapKehadiranHarian.length,
             totalPenilaian: assessmentsCache.length,
             ketuntasanTugasPct: taskCompletionPct,
             rataRataNilaiAkhir: avgFinal,
             jumlahTuntasKkm: tuntasCount,
-            jumlahPerluPerhatian: siswaPrioritasBimbingan.length,
+            jumlahBelumTuntasKkm: Math.max(0, nStu - tuntasCount),
+            jumlahPerluPerhatian: perluPerhatianCount,
             kirimanMenungguReview: pendingReviewCount,
-            totalMateri: materialsCache.length
+            esaiKuisBelumDinilai: totalUngradedEssaysClass,
+            totalMateri: materialsCache.length,
+            totalPengumuman: announcementsCache.length
         },
-        daftarPenilaian,
-        siswaPrioritasBimbingan,
-        siswaBerprestasi,
-        ringkasanSemuaSiswa
+        daftarPenilaianLengkap,
+        dataSiswaLengkap,
+        rekapKehadiranHarian,
+        materiDanProgresBaca,
+        pengumumanDanDiskusi,
+        ...(extraData.otherClasses.length ? { ringkasanKelasLainDiampu: extraData.otherClasses } : {}),
+        ...(extraData.waliBinaan.length ? { siswaBinaanGuruWali: extraData.waliBinaan } : {})
     };
 }
 
@@ -400,19 +922,41 @@ function renderChatMarkdownSafe(rawText) {
         }
     };
 
-    for (const rawLine of lines) {
-        const line = rawLine.trim();
+    const isTableRow = (l) => /^\|.*\|$/.test(l);
+    const isTableSeparator = (l) => /^\|[\s:-]+(\|[\s:-]+)+\|$/.test(l);
+    const parseTableCells = (l) => l.slice(1, -1).split('|').map(c => c.trim());
+
+    for (let idx = 0; idx < lines.length; idx++) {
+        const line = lines[idx].trim();
         if (!line) {
             closeList();
             continue;
         }
+
+        // Markdown Table support
+        if (isTableRow(line) && idx + 1 < lines.length && isTableSeparator(lines[idx + 1].trim())) {
+            closeList();
+            const headers = parseTableCells(line);
+            idx += 2;
+            const bodyRows = [];
+            while (idx < lines.length && isTableRow(lines[idx].trim())) {
+                bodyRows.push(parseTableCells(lines[idx].trim()));
+                idx++;
+            }
+            idx--; // kompensasi for-loop increment
+            const thHtml = headers.map(h => `<th class="px-2 py-1.5 text-left font-extrabold bg-slate-100 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 whitespace-nowrap">${formatInline(h)}</th>`).join('');
+            const tbHtml = bodyRows.map(r => `<tr>${r.map(c => `<td class="px-2 py-1 border border-slate-200 dark:border-slate-700 align-top">${formatInline(c)}</td>`).join('')}</tr>`).join('');
+            htmlParts.push(`<div class="overflow-x-auto my-2 rounded-lg"><table class="w-full text-[11px] border-collapse"><thead><tr>${thHtml}</tr></thead><tbody>${tbHtml}</tbody></table></div>`);
+            continue;
+        }
+
         const ulMatch = line.match(/^[-*•]\s+(.+)$/);
         const olMatch = line.match(/^\d+\.\s+(.+)$/);
         const hMatch = line.match(/^#{1,4}\s+(.+)$/);
 
         if (hMatch) {
             closeList();
-            htmlParts.push(`<p class="font-extrabold text-slate-900 dark:text-white mt-1.5">${formatInline(hMatch[1])}</p>`);
+            htmlParts.push(`<p class="font-extrabold text-slate-900 dark:text-white mt-2 mb-1">${formatInline(hMatch[1])}</p>`);
         } else if (ulMatch) {
             if (listType !== 'ul') {
                 closeList();
@@ -465,8 +1009,8 @@ function renderGuruChatWelcome() {
     const cls = classesCache.find(c => Number(c.id) === Number(activeClassId));
     const amp = getActiveAmpuan();
     const ctxText = cls && amp
-        ? `Saat ini terhubung otomatis ke data <strong>${escapeHtmlSafe(cls.nama_kelas)} — ${escapeHtmlSafe(amp.mapel)}</strong> (${studentsCache.length} siswa) menggunakan <strong>Gemini pribadi Anda</strong>.`
-        : 'Terhubung dengan <strong>Gemini pribadi Anda</strong>. Pilih kelas dan mata pelajaran di ruang kerja agar saya dapat menganalisis data aktual kelas Anda.';
+        ? `Terhubung penuh ke data aktual <strong>${escapeHtmlSafe(cls.nama_kelas)} — ${escapeHtmlSafe(amp.mapel)}</strong> (${studentsCache.length} siswa, ${assessmentsCache.length} penilaian, presensi, materi), seluruh kelas lain yang Anda ampu, serta data siswa binaan <strong>Guru Wali</strong>.`
+        : 'Terhubung dengan <strong>Gemini pribadi Anda</strong>. Pilih kelas dan mata pelajaran di ruang kerja atau langsung tanyakan tentang kelas yang Anda ampu / siswa binaan Guru Wali.';
 
     container.innerHTML = `
         <div class="flex items-start gap-2.5">
@@ -474,9 +1018,9 @@ function renderGuruChatWelcome() {
                 <i class="fa-solid fa-wand-magic-sparkles text-xs"></i>
             </div>
             <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl rounded-tl-sm px-3.5 py-2.5 text-xs text-slate-700 dark:text-slate-200 shadow-sm space-y-1.5 max-w-[88%]">
-                <p class="font-extrabold text-slate-900 dark:text-white">Halo! Saya Asisten AI Dashboard Guru.</p>
+                <p class="font-extrabold text-slate-900 dark:text-white">Halo! Saya Asisten AI Analitik Guru.</p>
                 <p class="leading-relaxed">${ctxText}</p>
-                <p class="text-[11px] text-slate-500 dark:text-slate-400">Tanyakan statistik kehadiran, evaluasi tugas, nama siswa tertentu, atau minta saran bimbingan personal.</p>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400">Contoh: <em>"Tugas apa saja yang belum diselesaikan Ahmad Sofyan?"</em>, <em>"Siapa yang paling sering Alpa?"</em>, atau <em>"Bandingkan ketuntasan semua kelas saya."</em></p>
             </div>
         </div>
     `;
@@ -511,10 +1055,11 @@ function resetGuruAiChat() {
     guruChatIsStreaming = false;
     guruChatHistory = [];
     guruChatReplyStore = {};
+    guruAiExtraDataCache = { key: null, ts: 0, otherClasses: [], waliBinaan: [] };
     setGuruChatBusyUI(false);
     renderGuruChatWelcome();
     refreshGuruChatConnectionState();
-    showToast('🔄 Percakapan Asisten AI dimulai ulang.');
+    showToast('🔄 Percakapan Asisten AI dimulai ulang & cache data disegarkan.');
 }
 
 function askGuruAiQuickPrompt(promptText) {
@@ -562,6 +1107,29 @@ function copyGuruChatReply(replyKey) {
     navigator.clipboard.writeText(text)
         .then(() => showToast('📋 Jawaban AI disalin ke clipboard'))
         .catch(() => showToast('Gagal menyalin teks.', 'error'));
+}
+
+async function copyAiAdvisorEdgeFunctionCode() {
+    try {
+        const res = await fetch('./supabase-ai-advisor-edge-function.ts', { cache: 'no-cache' });
+        if (!res.ok) throw new Error('File kode Edge Function tidak ditemukan.');
+        const code = await res.text();
+        await navigator.clipboard.writeText(code);
+        showToast('📋 Kode Edge Function ai-advisor disalin! Tempel ke Supabase -> Edge Functions -> ai-advisor lalu Deploy.');
+    } catch (err) {
+        showToast('❌ Gagal menyalin kode Edge Function: ' + (err.message || 'coba lagi'), 'error');
+    }
+}
+
+function detectOutdatedEdgeFunctionReply(replyText, edgeMode, userPrompt) {
+    if (edgeMode === 'teacher_chat') return false;
+    const trimmed = String(replyText || '').trim();
+    if (!trimmed) return true;
+    // Deteksi ciri khas respons Edge Function versi lama (Wali 360° hardcoded atau terpotong pendek di tengah kata)
+    const looksLikeHardcodedWali = /1\.\s*\*\*Tren Capaian Lintas Semester/i.test(trimmed) &&
+        !/semester|lintas|tren/i.test(String(userPrompt || ''));
+    const looksTruncated = trimmed.length < 180 && !/[.!?:)\]]$/.test(trimmed);
+    return looksLikeHardcodedWali || looksTruncated;
 }
 
 async function sendGuruAiChatMessage(e, overridePrompt = null) {
@@ -619,7 +1187,7 @@ async function sendGuruAiChatMessage(e, overridePrompt = null) {
         </div>
         <div class="bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 rounded-2xl rounded-tl-sm px-3.5 py-2.5 text-xs text-slate-700 dark:text-slate-200 shadow-sm max-w-[88%] space-y-2 min-w-0">
             <div class="guru-chat-md leading-relaxed break-words" data-ai-content>
-                <span class="inline-flex items-center gap-1.5 text-slate-400"><i class="fa-solid fa-spinner fa-spin"></i> Menganalisis data kelas...</span>
+                <span class="inline-flex items-center gap-1.5 text-slate-400"><i class="fa-solid fa-spinner fa-spin"></i> Mengumpulkan data lengkap kelas, tugas, kehadiran &amp; binaan...</span>
             </div>
             <div class="hidden pt-1 border-t border-slate-100 dark:border-slate-800 flex items-center justify-end" data-ai-actions>
                 <button type="button" onclick="copyGuruChatReply('${replyKey}')" class="inline-flex items-center gap-1 text-[10px] font-bold text-slate-400 hover:text-indigo-600 dark:hover:text-indigo-400 transition">
@@ -638,7 +1206,6 @@ async function sendGuruAiChatMessage(e, overridePrompt = null) {
     guruChatAbortController = new AbortController();
 
     let fullReply = '';
-    const chatContext = buildGuruDashboardChatContext();
     const recentHistory = guruChatHistory.slice(-12);
 
     const appendReplyChunk = (piece) => {
@@ -649,13 +1216,21 @@ async function sendGuruAiChatMessage(e, overridePrompt = null) {
     };
 
     try {
+        const chatContext = await buildComprehensiveGuruAiContext(prompt);
+        if (guruChatAbortController?.signal?.aborted) {
+            const abortErr = new Error('Permintaan dibatalkan.');
+            abortErr.name = 'AbortError';
+            throw abortErr;
+        }
+        contentBox.innerHTML = `<span class="inline-flex items-center gap-1.5 text-slate-400"><i class="fa-solid fa-spinner fa-spin"></i> Menganalisis data bersama Gemini...</span>`;
+
         let handledByExpress = false;
 
-        if (!guruChatUseSupabaseEdge) {
+        if (guruChatIsStaticHost !== true) {
             try {
                 const res = await fetch('/api/gemini/teacher-chat', {
                     method: 'POST',
-                    credentials: 'include',
+                    credentials: 'same-origin',
                     headers: {
                         'Content-Type': 'application/json',
                         'Accept': 'text/event-stream, application/json'
@@ -672,11 +1247,14 @@ async function sendGuruAiChatMessage(e, overridePrompt = null) {
                 const contentType = (res.headers.get('content-type') || '').toLowerCase();
                 const finalUrl = res.url || '';
                 const isCookieRedirect = res.redirected && /__cookie_check|accounts\.google/i.test(finalUrl);
-                const isStaticHostUnavailable = res.status === 404 || res.status === 405 || res.status === 501 || isCookieRedirect || contentType.includes('text/html');
+                const isExplicitStaticHost = res.status === 404 || res.status === 405 || res.status === 501;
 
-                if (isStaticHostUnavailable) {
-                    guruChatUseSupabaseEdge = true;
+                if (isExplicitStaticHost) {
+                    guruChatIsStaticHost = true;
+                } else if (isCookieRedirect || contentType.includes('text/html')) {
+                    // Jangan permanenkan fallback agar request berikutnya tetap mencoba server Express
                 } else if (!res.ok) {
+                    guruChatIsStaticHost = false;
                     handledByExpress = true;
                     let errMsg = `Gagal terhubung ke Asisten AI (HTTP ${res.status}).`;
                     let errCode = null;
@@ -692,6 +1270,7 @@ async function sendGuruAiChatMessage(e, overridePrompt = null) {
                     customErr.code = errCode;
                     throw customErr;
                 } else if (contentType.includes('text/event-stream') && res.body) {
+                    guruChatIsStaticHost = false;
                     handledByExpress = true;
                     const reader = res.body.getReader();
                     const decoder = new TextDecoder('utf-8');
@@ -724,11 +1303,17 @@ async function sendGuruAiChatMessage(e, overridePrompt = null) {
                             if (payload.text) appendReplyChunk(payload.text);
                         }
                     }
+                    // Proses sisa buffer bila stream berakhir tanpa \n\n terakhir
+                    if (buffer.trim().startsWith('data:')) {
+                        try {
+                            const tailPayload = JSON.parse(buffer.trim().slice(5).trim());
+                            if (tailPayload?.text) appendReplyChunk(tailPayload.text);
+                        } catch { /* ignore */ }
+                    }
                 } else {
                     const rawText = await res.text();
-                    if (/^\s*<!doctype|^\s*<html/i.test(rawText)) {
-                        guruChatUseSupabaseEdge = true;
-                    } else {
+                    if (!/^\s*<!doctype|^\s*<html/i.test(rawText)) {
+                        guruChatIsStaticHost = false;
                         handledByExpress = true;
                         let data;
                         try {
@@ -748,22 +1333,36 @@ async function sendGuruAiChatMessage(e, overridePrompt = null) {
                 if (expressErr.name === 'AbortError' || handledByExpress) {
                     throw expressErr;
                 }
-                guruChatUseSupabaseEdge = true;
+                // Fallback sementara ke Supabase Edge Function tanpa mengunci permanen
             }
         }
 
+        let outdatedEdgeWarning = false;
         if (!handledByExpress) {
-            const replyText = await invokeGuruChatViaSupabaseEdge({
+            const edgeResult = await invokeGuruChatViaSupabaseEdge({
                 prompt,
                 history: recentHistory,
                 context: chatContext,
                 signal: guruChatAbortController.signal
             });
-            appendReplyChunk(replyText);
+            appendReplyChunk(edgeResult.text);
+            outdatedEdgeWarning = detectOutdatedEdgeFunctionReply(edgeResult.text, edgeResult.mode, prompt);
         }
 
         if (!fullReply.trim()) {
             throw new Error('Tidak ada respons yang diterima dari Gemini.');
+        }
+
+        if (outdatedEdgeWarning) {
+            contentBox.innerHTML += `
+                <div class="mt-2.5 p-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-[11px] text-amber-900 dark:text-amber-200 space-y-2">
+                    <p class="font-bold"><i class="fa-solid fa-triangle-exclamation mr-1"></i> Edge Function <code class="font-mono">ai-advisor</code> di Supabase Anda masih memakai versi lama (template Guru Wali dengan batas token pendek).</p>
+                    <p class="leading-relaxed">Untuk hosting statis (GitHub Pages), perbarui kode Edge Function <strong>ai-advisor</strong> di Supabase Dashboard agar Asisten AI menjawab pertanyaan secara penuh &amp; akurat.</p>
+                    <button type="button" onclick="copyAiAdvisorEdgeFunctionCode()" class="inline-flex items-center gap-1.5 px-2.5 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] font-extrabold transition">
+                        <i class="fa-regular fa-copy"></i> Salin Kode Upgrade Edge Function ai-advisor
+                    </button>
+                </div>
+            `;
         }
 
         guruChatReplyStore[replyKey] = fullReply;
@@ -810,18 +1409,22 @@ async function invokeGuruChatViaSupabaseEdge({ prompt, history, context, signal 
 
     const payload = {
         mode_permintaan: 'CHATBOT_ASISTEN_DASHBOARD_GURU',
-        instruksi_khusus: 'Jawab langsung pertanyaan guru secara interaktif dalam Bahasa Indonesia yang ringkas, terstruktur, dan akurat HANYA berdasarkan data kelas aktual di bawah ini. Jangan mengarang nama siswa atau angka.',
+        instruksi_khusus: 'Jawab langsung pertanyaan guru secara interaktif dalam Bahasa Indonesia yang lengkap, terstruktur, dan akurat HANYA berdasarkan data kelas aktual di bawah ini. Jangan mengarang nama siswa atau angka.',
         pertanyaan_guru: prompt,
-        riwayat_percakapan_terakhir: (history || []).slice(-6).map(h => ({
+        riwayat_percakapan_terakhir: (history || []).slice(-8).map(h => ({
             peran: h.role === 'model' ? 'Asisten' : 'Guru',
-            isi: String(h.text || '').slice(0, 600)
+            isi: String(h.text || '').slice(0, 800)
         })),
         data_kelas_aktual: context
     };
 
     const { data, error } = await db.functions.invoke('ai-advisor', {
         body: {
+            action: 'teacher_chat',
             teacher_id: currentUser.id,
+            message: prompt,
+            history: (history || []).slice(-10),
+            context,
             student_summary: payload
         }
     });
@@ -847,8 +1450,12 @@ async function invokeGuruChatViaSupabaseEdge({ prompt, history, context, signal 
         throw edgeErr;
     }
 
-    return data.analysis || data.text || '';
+    return {
+        text: data.text || data.analysis || '',
+        mode: data.mode || null
+    };
 }
+
 
 
 

@@ -985,17 +985,23 @@
 
             <!-- Pintasan Pertanyaan Cepat -->
             <div id="guru-chat-quick-prompts" class="px-3 py-2 bg-slate-50 dark:bg-slate-950/70 border-b border-slate-200 dark:border-slate-800 flex items-center gap-1.5 overflow-x-auto shrink-0">
-                <button type="button" onclick="askGuruAiQuickPrompt('Ringkas statistik kehadiran, ketuntasan tugas, dan capaian nilai kelas ini.')" class="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 shrink-0 transition">
+                <button type="button" onclick="askGuruAiQuickPrompt('Ringkas statistik kehadiran, ketuntasan tugas, dan capaian nilai kelas ini secara lengkap.')" class="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 shrink-0 transition">
                     📊 Ringkas Statistik
                 </button>
-                <button type="button" onclick="askGuruAiQuickPrompt('Evaluasi seluruh tugas & ujian: mana yang paling banyak belum terkumpul atau nilainya rendah?')" class="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 shrink-0 transition">
+                <button type="button" onclick="askGuruAiQuickPrompt('Evaluasi seluruh tugas, kuis, & ujian: mana yang paling banyak belum terkumpul, siapa saja siswanya, dan berapa rata-rata nilainya?')" class="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 shrink-0 transition">
                     📝 Evaluasi Tugas
                 </button>
-                <button type="button" onclick="askGuruAiQuickPrompt('Siapa saja siswa yang menjadi prioritas bimbingan di kelas ini, dan apa saran pendekatan personal untuk mereka?')" class="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 shrink-0 transition">
+                <button type="button" onclick="askGuruAiQuickPrompt('Analisis data kehadiran kelas ini: siapa siswa yang paling sering Alpa, Sakit, atau Izin beserta tanggal ketidakhadirannya?')" class="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 shrink-0 transition">
+                    📅 Analisis Kehadiran
+                </button>
+                <button type="button" onclick="askGuruAiQuickPrompt('Siapa saja siswa yang menjadi prioritas bimbingan di kelas ini, tugas apa saja yang belum mereka selesaikan, dan apa saran pendekatan personalnya?')" class="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 shrink-0 transition">
                     🎯 Prioritas Bimbingan
                 </button>
-                <button type="button" onclick="askGuruAiQuickPrompt('Buatkan rencana tindak lanjut pembelajaran dan remedial yang praktis untuk pekan ini berdasarkan kondisi kelas.')" class="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 shrink-0 transition">
-                    💡 Rencana Tindak Lanjut
+                <button type="button" onclick="askGuruAiQuickPrompt('Bandingkan capaian ketuntasan tugas, kehadiran, dan rata-rata nilai pada seluruh kelas dan mata pelajaran yang saya ampu.')" class="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 shrink-0 transition">
+                    🏫 Bandingkan Kelas
+                </button>
+                <button type="button" onclick="askGuruAiQuickPrompt('Bagaimana perkembangan seluruh siswa binaan Guru Wali saya lintas mata pelajaran? Siapa yang paling perlu segera dibimbing?')" class="px-2.5 py-1 rounded-xl bg-white dark:bg-slate-800 hover:bg-indigo-50 dark:hover:bg-indigo-950/60 border border-slate-200 dark:border-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 shrink-0 transition">
+                    🧭 Siswa Binaan
                 </button>
             </div>
 
@@ -1004,7 +1010,7 @@
 
             <!-- Composer Input -->
             <form id="guru-chat-form" onsubmit="sendGuruAiChatMessage(event)" class="p-3 bg-white dark:bg-slate-900 border-t border-slate-200 dark:border-slate-800 flex items-end gap-2 shrink-0">
-                <textarea id="guru-chat-input" rows="1" onkeydown="handleGuruChatKeydown(event)" placeholder="Tanya statistik kelas, tugas, atau saran bimbingan siswa..." class="flex-1 resize-none max-h-28 border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-100 leading-relaxed"></textarea>
+                <textarea id="guru-chat-input" rows="1" onkeydown="handleGuruChatKeydown(event)" placeholder="Tanya nama siswa, tunggakan tugas, kehadiran, kuis, atau perbandingan kelas..." class="flex-1 resize-none max-h-28 border border-slate-300 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 rounded-xl px-3 py-2 text-xs text-slate-800 dark:text-slate-100 leading-relaxed"></textarea>
                 <button type="button" id="btn-guru-chat-stop" onclick="stopGuruAiChatStream()" class="hidden px-3 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shrink-0" title="Hentikan Jawaban">
                     <i class="fa-solid fa-stop"></i>
                 </button>
@@ -1571,7 +1577,7 @@
     <script defer src="js/guru-kelas-penilaian.js?v=10.4"></script>
     <script defer src="js/guru-quiz.js?v=1.0"></script>
     <script defer src="js/guru-wali.js?v=10.2"></script>
-    <script defer src="js/guru-integrations-chat.js?v=10.2"></script>
+    <script defer src="js/guru-integrations-chat.js?v=10.3"></script>
     <script defer src="/pwa.js?v=1.0"></script>
 </body>
 </html>

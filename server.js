@@ -11,7 +11,7 @@ const GEMINI_FALLBACK_MODEL = 'gemini-3.1-flash-lite';
 const SUPABASE_URL = process.env.SUPABASE_URL || 'https://hypajvsnlalytainfjjn.supabase.co';
 const SUPABASE_ANON_KEY = process.env.SUPABASE_ANON_KEY || 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Imh5cGFqdnNubGFseXRhaW5mampuIiwicm9sZSI6ImFub24iLCJpYXQiOjE3OTI3MjkyMzcsImV4cCI6MjEwODMwNTIzN30.iwGl4NxMeo_O5QCoeik7NlI__FBpFdPrLBaaQPmrY6Q';
 
-app.use(express.json({ limit: '2mb' }));
+app.use(express.json({ limit: '6mb' }));
 
 function createGeminiClientForKey(apiKey) {
   if (!apiKey || !String(apiKey).trim()) return null;
@@ -34,7 +34,8 @@ async function fetchTeacherPersonalGeminiKey(teacherId) {
     headers: {
       apikey: SUPABASE_ANON_KEY,
       Authorization: `Bearer ${SUPABASE_ANON_KEY}`
-    }
+    },
+    signal: AbortSignal.timeout(10000)
   });
   if (!resp.ok) {
     throw new Error(`Gagal memverifikasi akun guru (HTTP ${resp.status}).`);
@@ -44,17 +45,66 @@ async function fetchTeacherPersonalGeminiKey(teacherId) {
   return typeof key === 'string' && key.trim() ? key.trim() : null;
 }
 
+function serializeContextForPrompt(context, maxChars = 160000) {
+  const safeCtx = context && typeof context === 'object' ? { ...context } : {};
+  let compact = JSON.stringify(safeCtx);
+  if (compact.length <= maxChars) return compact;
+
+  // Trim lower-priority sections cleanly while keeping JSON 100% valid
+  const trimOrder = [
+    'pengumumanDanDiskusi',
+    'materiDanProgresBaca',
+    'rekapKehadiranHarian',
+    'ringkasanKelasLainDiampu',
+    'siswaBinaanGuruWali'
+  ];
+  for (const key of trimOrder) {
+    if (compact.length <= maxChars) break;
+    if (Array.isArray(safeCtx[key]) && safeCtx[key].length > 10) {
+      safeCtx[key] = safeCtx[key].slice(0, 10);
+      compact = JSON.stringify(safeCtx);
+    }
+  }
+  if (compact.length <= maxChars) return compact;
+
+  if (Array.isArray(safeCtx.dataSiswaLengkap)) {
+    safeCtx.dataSiswaLengkap = safeCtx.dataSiswaLengkap.map((s) => ({
+      nama: s.nama,
+      nisn: s.nisn,
+      nilaiAkhir: s.nilaiAkhir,
+      status: s.status,
+      kehadiranPct: s.kehadiranPct,
+      hadir: s.hadir,
+      sakit: s.sakit,
+      izin: s.izin,
+      alpa: s.alpa,
+      tugasSelesai: s.tugasSelesai,
+      totalTugas: s.totalTugas,
+      tugasBelumSelesai: s.tugasBelumSelesai,
+      tugasPending: s.tugasPending,
+      tugasRevisi: s.tugasRevisi
+    }));
+    compact = JSON.stringify(safeCtx);
+  }
+  return compact;
+}
+
 function buildTeacherSystemInstruction(context) {
-  const safeCtx = context && typeof context === 'object' ? context : {};
-  const ctxJson = JSON.stringify(safeCtx, null, 2).slice(0, 18000);
+  const ctxJson = serializeContextForPrompt(context, 160000);
   return [
-    'Anda adalah Asisten AI Analitik & Pembimbingan Akademik pada Dashboard Guru PantauBelajar.',
-    'Jawab selalu dalam Bahasa Indonesia yang jelas, ramah, terstruktur, dan langsung dapat ditindaklanjuti guru.',
-    'Gunakan HANYA data aktual kelas/mata pelajaran pada snapshot JSON di bawah ini saat menyebutkan angka, nama siswa, kehadiran, nilai, atau status tugas. Jangan pernah mengarang nama siswa atau angka yang tidak ada di data.',
-    'Jika data kelas belum dipilih atau masih kosong, sampaikan dengan sopan bahwa data kelas pada workspace belum tersedia dan sarankan guru memilih kelas/mapel terlebih dahulu.',
-    'Gunakan format ringkas dengan poin-poin terstruktur, sorot siswa prioritas jika relevan, dan akhiri dengan saran tindak lanjut praktis (maksimal 250-350 kata kecuali guru meminta rincian lengkap).',
+    'Anda adalah Asisten AI Analitik Akademik & Pembimbingan Komprehensif pada Dashboard Guru LMS PantauBelajar.',
+    'Anda memiliki akses langsung ke data real-time lengkap pada JSON di bawah ini: profil kelas & mapel aktif, fokus siswa yang disebut guru, daftar seluruh penilaian/tugas/kuis/ujian beserta siapa yang belum mengumpulkan, profil rinci seluruh siswa (nilai per tugas, tunggakan, pending, revisi, esai belum dinilai, riwayat ketidakhadiran bertanggal, materi belum dibaca), rekap kehadiran harian, materi & progres baca, pengumuman/diskusi, ringkasan kelas/mapel lain yang diampu guru, serta data siswa binaan Guru Wali lintas kelas & lintas mapel.',
     '',
-    'SNAPSHOT DATA KELAS AKTIF (REAL-TIME):',
+    'ATURAN KETAT WAJIB:',
+    '1. JAWAB LANGSUNG DAN SPESIFIK sesuai pertanyaan guru. DILARANG KERAS memakai template tetap (seperti "1. Tren Capaian Lintas Semester / 2. Perbandingan Capaian Mata Pelajaran") yang mengabaikan pertanyaan aktual guru.',
+    '2. GUNAKAN HANYA DATA FAKTUAL dari JSON di bawah ini. Jangan pernah mengarang nama siswa, judul tugas, nilai, atau tanggal yang tidak tercatat di JSON.',
+    '3. Jika guru menanyakan siswa tertentu (mis. "Tugas apa saja yang belum diselesaikan Ahmad Sofyan?"), periksa field `fokusSiswaDisebut` terlebih dahulu, lalu `dataSiswaLengkap` dan `siswaBinaanGuruWali`. Sebutkan secara EKSPLISIT dan LENGKAP setiap judul tugas yang belum dikumpulkan, status pending/revisi, nilai akhir, serta ringkasan kehadirannya.',
+    '4. Jika guru meminta daftar lengkap (seluruh tunggakan tugas, daftar siswa belum kumpul, tanggal ketidakhadiran, rekap kelas lain, atau binaan Guru Wali), tampilkan SELURUH daftar secara utuh dan jelas tanpa memotong.',
+    '5. Jika semua tugas siswa sudah selesai atau suatu kategori memang 0/kosong, nyatakan dengan tegas dan akurat berdasarkan data.',
+    '6. Gunakan Bahasa Indonesia yang jelas, objektif, terstruktur dengan Markdown rapi (poin, penomoran, teks tebal, atau tabel ringkas bila membandingkan banyak item).',
+    '7. Di akhir analisis (jika relevan), berikan 1-2 langkah tindak lanjut singkat yang praktis bagi guru.',
+    '',
+    'DATA AKTUAL LMS PANTAU BELAJAR (JSON REAL-TIME):',
     ctxJson
   ].join('\n');
 }
@@ -112,6 +162,22 @@ async function generateStreamWithRetry(ai, params, maxAttempts = 3) {
   throw lastErr;
 }
 
+async function generateContentWithRetry(ai, params, maxAttempts = 3) {
+  let lastErr;
+  for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+    try {
+      return await ai.models.generateContent(params);
+    } catch (err) {
+      lastErr = err;
+      const status = Number(err?.status || err?.statusCode || 0);
+      const isRetryable = status === 429 || status === 503 || status >= 500 || status === 0;
+      if (!isRetryable || attempt === maxAttempts) break;
+      await new Promise((r) => setTimeout(r, 700 * attempt));
+    }
+  }
+  throw lastErr;
+}
+
 async function discoverAvailableGeminiModel(ai) {
   try {
     const pager = await ai.models.list();
@@ -127,9 +193,11 @@ async function discoverAvailableGeminiModel(ai) {
       }
     }
     if (!usable.length) return null;
+    // Prefer full stable flash (e.g., gemini-2.5-flash) before flash-lite for rich analytical accuracy
     const preferred =
+      usable.find((n) => /^gemini-2\.5-flash$/i.test(n)) ||
+      usable.find((n) => /flash/i.test(n) && !/lite|preview|exp/i.test(n)) ||
       usable.find((n) => /flash-lite/i.test(n) && !/preview|exp/i.test(n)) ||
-      usable.find((n) => /flash/i.test(n) && !/preview|exp/i.test(n)) ||
       usable.find((n) => /flash/i.test(n)) ||
       usable[0];
     return preferred || null;
@@ -180,18 +248,51 @@ app.post('/api/gemini/teacher-chat', async (req, res) => {
     for (const turn of recent) {
       if (!turn || typeof turn.text !== 'string' || !turn.text.trim()) continue;
       const role = turn.role === 'model' ? 'model' : 'user';
-      contents.push({ role, parts: [{ text: turn.text.trim().slice(0, 4000) }] });
+      contents.push({ role, parts: [{ text: turn.text.trim().slice(0, 6000) }] });
     }
   }
   contents.push({ role: 'user', parts: [{ text: trimmedMsg.slice(0, 4000) }] });
 
   const systemInstruction = buildTeacherSystemInstruction(context);
+  const wantsStream = String(req.headers.accept || 'text/event-stream').toLowerCase().includes('text/event-stream');
 
   try {
     const candidateModels = [GEMINI_CHAT_MODEL, GEMINI_FALLBACK_MODEL];
-    let stream = null;
     let lastErr = null;
 
+    if (!wantsStream) {
+      let response = null;
+      for (const modelName of candidateModels) {
+        try {
+          response = await generateContentWithRetry(ai, {
+            model: modelName,
+            contents,
+            config: { systemInstruction }
+          });
+          break;
+        } catch (err) {
+          lastErr = err;
+          const status = Number(err?.status || err?.statusCode || 0);
+          const raw = String(err?.message || '');
+          if (!(status === 404 || /NOT_FOUND|not found/i.test(raw))) throw err;
+        }
+      }
+      if (!response) {
+        const discovered = await discoverAvailableGeminiModel(ai);
+        if (discovered && !candidateModels.includes(discovered)) {
+          response = await generateContentWithRetry(ai, {
+            model: discovered,
+            contents,
+            config: { systemInstruction }
+          });
+        } else {
+          throw lastErr || new Error('Model Gemini belum tersedia untuk kunci API pribadi Anda.');
+        }
+      }
+      return res.json({ success: true, text: response?.text || '' });
+    }
+
+    let stream = null;
     for (const modelName of candidateModels) {
       try {
         stream = await generateStreamWithRetry(ai, {
