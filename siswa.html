@@ -16,19 +16,14 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
-    <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" />
+    <link rel="stylesheet" href="tailwind.css?v=1.5">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="style.css?v=10.0">
     <script>
-        tailwind.config = {
-            darkMode: 'class',
-            theme: {
-                extend: {
-                    colors: {
-                        slate: { 850: '#172033', 950: '#0b1120' }
-                    }
-                }
-            }
-        };
-        // Deteksi otomatis tema perangkat (Light / Dark)
+        // Deteksi otomatis tema perangkat (Light / Dark) sebelum render agar bebas flicker
         (function initAutoTheme() {
             const savedTheme = localStorage.getItem('sipantau_theme');
             const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -37,10 +32,8 @@
             }
         })();
     </script>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
-    <script src="https://cdn.jsdelivr.net/npm/chart.js" defer></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="style.css?v=9.5">
+    <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
 </head>
 <body class="min-h-screen flex flex-col bg-[#f8fafc] dark:bg-slate-950 text-slate-800 dark:text-slate-100 antialiased transition-colors duration-200">
 
@@ -115,6 +108,10 @@
                     <i class="fa-solid fa-list-check w-4 text-center"></i> Tugas & Ujian
                     <span id="badge-stu-tugas" class="ml-auto hidden px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500 text-white">0</span>
                 </button>
+                <button type="button" id="stab-taskchat" onclick="openStudentTaskChatHub(); toggleStuSidebar(true)" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+                    <i class="fa-solid fa-comments w-4 text-center"></i> Chat Kelas & Tugas
+                    <span id="badge-stu-taskchat" class="ml-auto hidden px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-500 text-white">0</span>
+                </button>
                 <button type="button" id="stab-kehadiran" onclick="switchStudentTab('kehadiran'); toggleStuSidebar(true)" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
                     <i class="fa-regular fa-calendar-check w-4 text-center"></i> Kehadiran & Riwayat
                 </button>
@@ -142,9 +139,9 @@
         <div class="flex-1 lg:ml-64 flex flex-col min-w-0 w-full max-w-full">
 
             <!-- TOPBAR -->
-            <header class="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-30 px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-2 sm:gap-3">
-                <div class="flex items-center gap-2 sm:gap-3 min-w-0">
-                    <button type="button" onclick="toggleStuSidebar()" class="lg:hidden p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200 shrink-0">
+            <header class="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-30 px-3 sm:px-5 lg:px-6 py-2.5 flex items-center justify-between gap-2 sm:gap-3">
+                <div class="flex items-center gap-2 sm:gap-3 min-w-0 flex-1">
+                    <button type="button" onclick="toggleStuSidebar()" class="lg:hidden w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0 transition" aria-label="Buka Menu">
                         <i class="fa-solid fa-bars"></i>
                     </button>
                     <div class="min-w-0">
@@ -153,21 +150,21 @@
                     </div>
                 </div>
 
-                <div class="flex items-center gap-1.5 sm:gap-2.5 shrink-0">
-                    <span id="stu-topbar-period" class="hidden md:inline-flex items-center gap-1 px-2.5 py-1 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[11px] font-extrabold">
+                <div class="flex items-center gap-1.5 sm:gap-2 shrink-0">
+                    <span id="stu-topbar-period" class="hidden md:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-indigo-50 dark:bg-indigo-950/60 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800 text-[11px] font-extrabold whitespace-nowrap shrink-0">
                         🗓️ Ganjil 2026
                     </span>
-                    <button type="button" onclick="window.triggerPWAInstall && window.triggerPWAInstall()" data-pwa-install-trigger data-pwa-compact="true" class="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-extrabold shadow-sm shrink-0 transition" title="Pasang Portal Siswa sebagai Aplikasi">
-                        <i class="fa-solid fa-download"></i>
-                        <span data-pwa-label>Install</span>
+                    <button type="button" onclick="openStudentTaskChatHub()" class="relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800 flex items-center justify-center text-xs sm:text-sm shrink-0 transition" title="Tanya Guru & Chat Kelompok">
+                        <i class="fa-solid fa-comments"></i>
+                        <span id="badge-stu-taskchat-top" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-black bg-rose-500 text-white flex items-center justify-center shadow-sm">0</span>
                     </button>
-                    <button type="button" onclick="toggleStudentTheme()" class="p-1.5 sm:p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-600 dark:text-slate-300 text-xs font-bold shrink-0" title="Ubah Tema Terang/Gelap">🌗</button>
-                    <div id="stu-avatar" class="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-blue-600 text-white font-extrabold text-[11px] sm:text-xs flex items-center justify-center shrink-0">SW</div>
-                    <div class="hidden sm:block text-left">
-                        <span id="stu-topbar-name" class="block text-xs font-extrabold text-slate-900 dark:text-white max-w-[150px] truncate">Siswa</span>
+                    <button type="button" onclick="toggleStudentTheme()" class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold flex items-center justify-center shrink-0 transition" title="Ubah Tema Terang/Gelap">🌗</button>
+                    <div id="stu-avatar" class="w-8 h-8 rounded-full bg-blue-600 text-white font-extrabold text-xs flex items-center justify-center shrink-0">SW</div>
+                    <div class="hidden xl:block text-left">
+                        <span id="stu-topbar-name" class="block text-xs font-extrabold text-slate-900 dark:text-white max-w-[140px] truncate">Siswa</span>
                         <span id="stu-topbar-nisn" class="block text-[10px] font-mono text-slate-500 dark:text-slate-400">NISN: -</span>
                     </div>
-                    <button type="button" onclick="studentLogout()" class="px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900 text-[11px] sm:text-xs font-extrabold transition shrink-0">
+                    <button type="button" onclick="studentLogout()" class="px-2.5 sm:px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 border border-rose-200 dark:border-rose-900 text-[11px] sm:text-xs font-extrabold transition shrink-0 whitespace-nowrap">
                         Keluar
                     </button>
                 </div>
@@ -586,29 +583,33 @@
         </div>
     </div>
 
-    <!-- MODAL KUIS ONLINE SISWA -->
-    <div id="modal-student-quiz" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4">
-        <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[92vh] flex flex-col border border-slate-200 dark:border-slate-800 overflow-hidden">
-            <div class="p-4 sm:p-5 border-b dark:border-slate-800 flex items-center justify-between gap-3">
+    <!-- MODAL KUIS ONLINE SISWA (FOCUS MODE) -->
+    <div id="modal-student-quiz" class="hidden fixed inset-0 bg-slate-950/75 backdrop-blur-sm flex items-center justify-center z-50 p-2 sm:p-4">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-3xl w-full max-h-[94vh] flex flex-col border border-slate-200 dark:border-slate-800 overflow-hidden">
+            <div class="px-4 sm:px-6 py-4 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 bg-white dark:bg-slate-900">
                 <div class="min-w-0">
-                    <h3 id="stu-quiz-title" class="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white truncate">🧩 Kuis Online</h3>
+                    <h3 id="stu-quiz-title" class="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white truncate">Kuis Online</h3>
                     <p id="stu-quiz-subtitle" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">-</p>
                 </div>
                 <div class="flex items-center gap-2 shrink-0">
-                    <span id="stu-quiz-timer-badge" class="hidden px-3 py-1 rounded-xl bg-amber-100 dark:bg-amber-950/70 text-amber-800 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-xs font-extrabold font-mono">⏳ --:--</span>
-                    <button type="button" onclick="closeStudentQuizModal()" class="text-slate-400 hover:text-slate-600 text-lg px-2">✕</button>
+                    <span id="stu-quiz-timer-badge" class="hidden inline-flex items-center gap-1.5 px-3 py-1 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-800 dark:text-slate-100 border border-slate-200 dark:border-slate-700 text-xs font-extrabold font-mono tabular-nums">00:00</span>
+                    <button type="button" onclick="closeStudentQuizModal()" title="Tutup sementara (draf tetap tersimpan)" class="w-8 h-8 rounded-lg hover:bg-slate-100 dark:hover:bg-slate-800 text-slate-400 hover:text-slate-700 dark:hover:text-slate-200 flex items-center justify-center text-base">✕</button>
                 </div>
             </div>
 
-            <div id="stu-quiz-body" class="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1 text-xs"></div>
+            <div id="stu-quiz-body" class="p-4 sm:p-6 overflow-y-auto space-y-4 flex-1 text-xs"></div>
 
-            <div id="stu-quiz-footer" class="p-4 border-t dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50 dark:bg-slate-900"></div>
+            <div id="stu-quiz-footer" class="px-4 sm:px-6 py-3.5 border-t border-slate-200 dark:border-slate-800 flex flex-wrap items-center justify-between gap-2 bg-slate-50 dark:bg-slate-900/90"></div>
         </div>
     </div>
 
     <!-- SCRIPTS -->
-    <script src="config.js?v=9.0"></script>
-    <script src="app-siswa.js?v=9.3"></script>
-    <script src="/pwa.js?v=1.0"></script>
+    <script defer src="config.js?v=9.0"></script>
+    <script defer src="js/auth-session.js?v=1.0"></script>
+    <script defer src="js/rich-editor.js?v=10.2"></script>
+    <script defer src="js/task-chat.js?v=10.5"></script>
+    <script defer src="app-siswa.js?v=9.7"></script>
+    <script defer src="js/siswa-quiz.js?v=1.0"></script>
+    <script defer src="/pwa.js?v=1.0"></script>
 </body>
 </html>

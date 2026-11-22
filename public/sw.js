@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v15';
+const CACHE_VERSION = 'v21';
 const SHELL_CACHE = `pantaubelajar-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `pantaubelajar-runtime-${CACHE_VERSION}`;
 
@@ -7,14 +7,24 @@ const APP_SHELL_ASSETS = [
   '/index.html',
   '/siswa.html',
   '/privacy.html',
+  '/tailwind.css',
+  '/tailwind.css?v=1.5',
   '/style.css',
-  '/style.css?v=9.5',
+  '/style.css?v=10.0',
   '/config.js',
   '/config.js?v=9.0',
-  '/app-guru.js',
-  '/app-guru.js?v=10.0',
+  '/js/auth-session.js?v=1.0',
+  '/js/rich-editor.js?v=10.2',
+  '/js/task-chat.js?v=10.5',
+  '/js/guru-core.js?v=10.6',
+  '/js/guru-dashboard-pdf.js?v=10.1',
+  '/js/guru-kelas-penilaian.js?v=10.4',
+  '/js/guru-quiz.js?v=1.0',
+  '/js/guru-wali.js?v=10.2',
+  '/js/guru-integrations-chat.js?v=10.2',
   '/app-siswa.js',
-  '/app-siswa.js?v=9.3',
+  '/app-siswa.js?v=9.7',
+  '/js/siswa-quiz.js?v=1.0',
   '/pwa.js',
   '/pwa.js?v=1.0',
   '/manifest.json',
@@ -27,7 +37,6 @@ const APP_SHELL_ASSETS = [
 ];
 
 const CACHEABLE_CDN_HOSTS = new Set([
-  'cdn.tailwindcss.com',
   'cdn.jsdelivr.net',
   'cdnjs.cloudflare.com',
   'fonts.googleapis.com',

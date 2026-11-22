@@ -14,6 +14,8 @@ let currentAttRecapList = [];
 let currentPublishedGradesList = [];
 let currentAnnouncementsList = [];
 let currentCommentsList = [];
+let currentClassmatesList = [];
+let currentGroupScoresList = [];
 let selectedMapelFilter = 'all';
 let selectedAssessmentObj = null;
 let studentTaskChartInstance = null;
@@ -87,17 +89,15 @@ window.addEventListener('DOMContentLoaded', async () => {
         }
     });
 
-    const saved = localStorage.getItem('sipantau_student');
+    const saved = typeof getSafeStudentSession === 'function' ? getSafeStudentSession() : null;
     if (saved) {
         try {
-            const parsed = JSON.parse(saved);
-            const { data: freshStu } = await db.from('students')
-                .select('*, classes(nama_kelas)')
-                .eq('id', parsed.id)
-                .single();
+            const freshStu = typeof fetchStudentSafeProfile === 'function'
+                ? await fetchStudentSafeProfile(saved.id)
+                : null;
             if (freshStu) {
                 currentPortalStudent = freshStu;
-                localStorage.setItem('sipantau_student', JSON.stringify(currentPortalStudent));
+                if (typeof saveSafeStudentSession === 'function') saveSafeStudentSession(currentPortalStudent);
                 await enterStudentLMS();
                 return;
             }
@@ -121,25 +121,23 @@ async function handleStudentLogin(e) {
     btn.disabled = true;
     btn.innerText = 'Memeriksa akun...';
 
-    const { data: stu, error } = await db.from('students')
-        .select('*, classes(nama_kelas)')
-        .eq('nisn', nisnInput)
-        .maybeSingle();
+    try {
+        const res = typeof verifyStudentLoginSecure === 'function'
+            ? await verifyStudentLoginSecure(nisnInput, passInput)
+            : { ok: false, error: 'Modul autentikasi belum dimuat.' };
 
-    btn.disabled = false;
-    btn.innerText = 'Masuk ke LMS Siswa →';
+        if (!res.ok || !res.student) {
+            return showToast(res.error || 'NISN atau password salah!', 'error');
+        }
 
-    if (error || !stu) return showToast('NISN tidak terdaftar di sistem!', 'error');
-
-    const validPassword = (stu.password && stu.password.trim() !== '') ? stu.password : stu.nisn;
-    if (passInput !== validPassword) {
-        return showToast('Password salah! Gunakan NISN jika belum pernah diganti.', 'error');
+        currentPortalStudent = res.student;
+        if (typeof saveSafeStudentSession === 'function') saveSafeStudentSession(currentPortalStudent);
+        showToast(`Selamat datang, ${currentPortalStudent.nama}!`);
+        await enterStudentLMS();
+    } finally {
+        btn.disabled = false;
+        btn.innerText = 'Masuk ke LMS Siswa →';
     }
-
-    currentPortalStudent = stu;
-    localStorage.setItem('sipantau_student', JSON.stringify(currentPortalStudent));
-    showToast(`Selamat datang, ${stu.nama}!`);
-    await enterStudentLMS();
 }
 
 async function enterStudentLMS() {
@@ -189,6 +187,7 @@ function studentLogout() {
         clearInterval(stuQuizTimerInterval);
         stuQuizTimerInterval = null;
     }
+    if (window.TaskChatHub) window.TaskChatHub.destroy();
     localStorage.removeItem('sipantau_student');
     currentPortalStudent = null;
     if (studentTaskChartInstance) { studentTaskChartInstance.destroy(); studentTaskChartInstance = null; }
@@ -271,21 +270,17 @@ async function handleStudentChangePassword(e) {
     const newP = document.getElementById('stu-cp-new').value;
     const confP = document.getElementById('stu-cp-confirm').value;
 
-    const currentValidPass = (currentPortalStudent.password && currentPortalStudent.password.trim() !== '')
-        ? currentPortalStudent.password
-        : currentPortalStudent.nisn;
-
-    if (oldP !== currentValidPass) return showToast('Password lama tidak sesuai!', 'error');
     if (newP !== confP) return showToast('Konfirmasi password baru tidak cocok!', 'error');
 
-    const { error } = await db.from('students').update({ password: newP }).eq('id', currentPortalStudent.id);
-    if (error) return showToast('Gagal mengubah password: ' + error.message, 'error');
+    const res = typeof changeStudentPasswordSecure === 'function'
+        ? await changeStudentPasswordSecure(currentPortalStudent.id, oldP, newP)
+        : { ok: false, error: 'Modul autentikasi belum dimuat.' };
 
-    currentPortalStudent.password = newP;
-    localStorage.setItem('sipantau_student', JSON.stringify(currentPortalStudent));
+    if (!res.ok) return showToast(res.error || 'Gagal mengubah password!', 'error');
+
     closeStuPasswordModal();
     e.target.reset();
-    showToast('✅ Password berhasil diperbarui!');
+    showToast('✅ Password berhasil diperbarui dengan aman!');
 }
 
 function parseFileJsonArray(raw) {
@@ -360,6 +355,20 @@ async function loadAllStudentLMSData() {
         currentCommentsList = [];
     }
 
+    // Muat daftar teman sekelas (kolom aman) & keanggotaan kelompok untuk Group Chat Tugas Kelompok
+    const groupAssIds = currentAssessmentsList
+        .filter(a => a.tipe_kerja === 'kelompok')
+        .map(a => Number(a.id));
+
+    const [classmatesRes, groupScoresRes] = await Promise.all([
+        db.from('students').select('id, nama, nisn').eq('class_id', cid).order('nama'),
+        groupAssIds.length > 0
+            ? db.from('scores').select('assessment_id, student_id, nama_kelompok').in('assessment_id', groupAssIds)
+            : Promise.resolve({ data: [] })
+    ]);
+    currentClassmatesList = classmatesRes.data || [];
+    currentGroupScoresList = groupScoresRes.data || [];
+
     const allMapels = [...new Set([
         ...currentMaterialsList.map(m => m.mapel),
         ...currentAssessmentsList.map(a => a.mapel),
@@ -384,6 +393,71 @@ async function loadAllStudentLMSData() {
     renderPublishedFinalGrades();
     renderStudentAnnouncementsTab();
     updateStudentSidebarBadges();
+    syncStudentTaskChatContext();
+}
+
+function getStudentMergedScoresForChat() {
+    const map = new Map();
+    (currentGroupScoresList || []).forEach(sc => {
+        map.set(`${sc.assessment_id}_${sc.student_id}`, sc);
+    });
+    (currentScoresList || []).forEach(sc => {
+        map.set(`${sc.assessment_id}_${sc.student_id}`, sc);
+    });
+    return [...map.values()];
+}
+
+function syncStudentTaskChatContext() {
+    if (!window.TaskChatHub || !currentPortalStudent) return;
+    window.TaskChatHub.syncContext({
+        role: 'siswa',
+        userId: currentPortalStudent.id,
+        userName: currentPortalStudent.nama || 'Siswa',
+        classId: currentPortalStudent.class_id,
+        className: currentPortalStudent.classes?.nama_kelas || 'Kelas',
+        assessments: currentAssessmentsList,
+        students: currentClassmatesList,
+        scores: getStudentMergedScoresForChat(),
+        teachers: teachersCache,
+        onUnreadChange: (summary) => {
+            const mMoreDot = document.getElementById('mbadge-stu-more');
+            if (mMoreDot && summary.total > 0) {
+                mMoreDot.classList.remove('hidden');
+            }
+            if (activeStudentTab === 'tugas') {
+                updateStudentTaskCardChatBadges(summary);
+            }
+        }
+    });
+}
+
+function updateStudentTaskCardChatBadges(summary) {
+    if (!summary || !summary.byRoom) return;
+    document.querySelectorAll('[data-stu-chat-badge-room]').forEach(el => {
+        const rk = el.getAttribute('data-stu-chat-badge-room');
+        const cnt = summary.byRoom.get(rk) || 0;
+        el.innerText = cnt > 99 ? '99+' : String(cnt);
+        el.classList.toggle('hidden', cnt === 0);
+    });
+}
+
+function openStudentTaskChatHub(options = {}) {
+    if (!currentPortalStudent) return;
+    if (!window.TaskChatHub) return showToast('Modul chat sedang dimuat...', 'info');
+    syncStudentTaskChatContext();
+    window.TaskChatHub.openHub(options);
+}
+
+function openStudentAskTeacherChat(assessmentId) {
+    if (!window.TaskChatHub) return showToast('Modul chat sedang dimuat...', 'info');
+    syncStudentTaskChatContext();
+    window.TaskChatHub.openStudentAskTeacher(assessmentId);
+}
+
+function openStudentGroupTaskChat(assessmentId, groupName) {
+    if (!window.TaskChatHub) return showToast('Modul chat sedang dimuat...', 'info');
+    syncStudentTaskChatContext();
+    window.TaskChatHub.openStudentGroupChat(assessmentId, groupName);
 }
 
 function updateStudentSidebarBadges() {
@@ -432,9 +506,10 @@ function updateStudentSidebarBadges() {
             annBadge.innerText = totalUnread > 99 ? '99+' : String(totalUnread);
             annBadge.classList.toggle('hidden', totalUnread === 0);
         }
+        const chatUnread = window.TaskChatHub ? (window.TaskChatHub.getUnreadSummary()?.total || 0) : 0;
         const mMoreDot = document.getElementById('mbadge-stu-more');
         if (mMoreDot) {
-            mMoreDot.classList.toggle('hidden', totalUnread === 0);
+            mMoreDot.classList.toggle('hidden', (totalUnread + chatUnread) === 0);
         }
     }
 }
@@ -748,15 +823,16 @@ function renderStudentBerandaTab() {
         annBox.innerHTML = annFiltered.length
             ? annFiltered.slice(0, 3).map(an => {
                 const tch = teachersCache.find(t => Number(t.id) === Number(an.teacher_id));
+                const previewTxt = typeof stripRichHtmlToText === 'function' ? stripRichHtmlToText(an.isi) : String(an.isi || '');
                 return `
                     <div class="p-3 rounded-xl bg-slate-50 dark:bg-slate-800/70 border border-slate-200 dark:border-slate-700 text-xs">
                         <div class="flex items-center justify-between gap-2">
-                            <span class="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-extrabold text-[10px]">📘 ${an.mapel}</span>
+                            <span class="px-2 py-0.5 rounded bg-blue-100 text-blue-800 font-extrabold text-[10px]">📘 ${escapeHtmlSafe(an.mapel)}</span>
                             <span class="text-[10px] text-slate-400">${new Date(an.created_at).toLocaleDateString('id-ID')}</span>
                         </div>
-                        <h4 class="font-extrabold text-slate-900 dark:text-white mt-1">${an.judul}</h4>
-                        <p class="text-slate-600 dark:text-slate-300 mt-0.5 line-clamp-2">${an.isi}</p>
-                        <span class="text-[10px] text-slate-400 block mt-1">Oleh: ${tch?.nama_lengkap || 'Guru'}</span>
+                        <h4 class="font-extrabold text-slate-900 dark:text-white mt-1">${escapeHtmlSafe(an.judul)}</h4>
+                        <p class="text-slate-600 dark:text-slate-300 mt-0.5 line-clamp-2">${escapeHtmlSafe(previewTxt)}</p>
+                        <span class="text-[10px] text-slate-400 block mt-1">Oleh: ${escapeHtmlSafe(tch?.nama_lengkap || 'Guru')}</span>
                     </div>
                 `;
             }).join('')
@@ -1051,7 +1127,7 @@ function renderStudentMaterialsTab() {
                     <span class="text-[11px] text-slate-400">Diposting: ${dateStr} • Guru: ${escapeHtmlSafe(tch?.nama_lengkap || 'Pengampu')}</span>
                 </div>
                 <h4 class="font-extrabold text-base text-slate-900 dark:text-white">${escapeHtmlSafe(m.judul)}</h4>
-                ${m.deskripsi ? `<div class="text-xs sm:text-sm text-slate-700 dark:text-slate-300 whitespace-pre-line bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-700 leading-relaxed">${escapeHtmlSafe(m.deskripsi)}</div>` : ''}
+                ${m.deskripsi ? `<div class="rich-content text-xs sm:text-sm text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-slate-200/80 dark:border-slate-700 leading-relaxed">${typeof renderRichHtmlSafe === 'function' ? renderRichHtmlSafe(m.deskripsi) : escapeHtmlSafe(m.deskripsi)}</div>` : ''}
                 <div class="flex flex-wrap items-center justify-between gap-2 pt-1">
                     <div class="flex flex-wrap items-center gap-2">
                         ${m.link_eksternal ? `
@@ -1121,24 +1197,31 @@ function renderStudentTasksTab() {
         let badgeHtml = '';
         let actionBtn = '';
 
-        const hasStoredQuizAttempt = Boolean(
-            parseStuQuizDataSafe(sc.quiz_answers) ||
-            parseStuQuizDataSafe(localStorage.getItem(`sipantau_stu_quiz_attempt_${currentPortalStudent?.id}_${a.id}`))
-        );
+        const storedAttemptObj = parseStuQuizDataSafe(sc.quiz_answers)
+            || parseStuQuizDataSafe(localStorage.getItem(`sipantau_stu_quiz_attempt_${currentPortalStudent?.id}_${a.id}`));
+        const hasStoredQuizAttempt = Boolean(storedAttemptObj);
+        const pendingEssays = storedAttemptObj && Array.isArray(storedAttemptObj.items)
+            ? storedAttemptObj.items.filter(it => it.type === 'essay' && !it.graded).length
+            : 0;
+        const hasDraft = Boolean(localStorage.getItem(`sipantau_stu_quiz_draft_${currentPortalStudent?.id}_${a.id}`));
 
         if (isQuiz) {
             if (isRejected) {
                 badgeHtml = `<span class="px-3 py-1 rounded-full text-xs font-extrabold bg-rose-100 text-rose-800">❌ Perlu Revisi</span>`;
                 actionBtn = `<button type="button" onclick="openStudentQuizModal(${a.id})" class="px-4 py-2 rounded-xl text-xs font-extrabold bg-rose-600 hover:bg-rose-700 text-white shadow-sm">🧩 Kerjakan Ulang Kuis</button>`;
             } else if (isApproved) {
-                badgeHtml = `<span class="px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800">✅ Kuis Selesai</span>`;
+                badgeHtml = pendingEssays > 0
+                    ? `<span class="px-3 py-1 rounded-full text-xs font-extrabold bg-amber-100 text-amber-800">⏳ Menunggu Koreksi Esai (${pendingEssays})</span>`
+                    : `<span class="px-3 py-1 rounded-full text-xs font-extrabold bg-emerald-100 text-emerald-800">✅ Kuis Selesai</span>`;
                 actionBtn = (quizData.show_review !== false && hasStoredQuizAttempt)
                     ? `<button type="button" onclick="openStudentQuizReviewModal(${a.id})" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-indigo-50 dark:bg-indigo-950/60 hover:bg-indigo-100 text-indigo-700 dark:text-indigo-300 border border-indigo-200 dark:border-indigo-800">👁️ Lihat Hasil Kuis</button>`
                     : '';
             } else {
-                badgeHtml = `<span class="px-3 py-1 rounded-full text-xs font-extrabold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">Belum Dikerjakan</span>`;
+                badgeHtml = hasDraft
+                    ? `<span class="px-3 py-1 rounded-full text-xs font-extrabold bg-amber-100 text-amber-800">📝 Draf Tersimpan</span>`
+                    : `<span class="px-3 py-1 rounded-full text-xs font-extrabold bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300">Belum Dikerjakan</span>`;
                 actionBtn = `<button type="button" onclick="openStudentQuizModal(${a.id})" class="px-4 py-2 rounded-xl text-xs font-extrabold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm flex items-center gap-1.5">
-                    🧩 Kerjakan Kuis
+                    ${hasDraft ? '🔄 Lanjutkan Kuis' : '🧩 Kerjakan Kuis'}
                 </button>`;
             }
         } else if (isApproved) {
@@ -1227,6 +1310,67 @@ function renderStudentTasksTab() {
                                </a>`;
                     }).join('')}
                 </div>
+
+                ${(() => {
+                    const myGroupName = String(sc.nama_kelompok || '').trim();
+                    const isGroupTask = a.tipe_kerja === 'kelompok';
+                    const dmKey = window.TaskChatHub && currentPortalStudent
+                        ? window.TaskChatHub.buildPrivateRoomKey(a.id, currentPortalStudent.id)
+                        : '';
+                    const grpKey = (isGroupTask && myGroupName && window.TaskChatHub)
+                        ? window.TaskChatHub.buildGroupRoomKey(a.id, myGroupName)
+                        : '';
+                    const unreadSummary = window.TaskChatHub ? window.TaskChatHub.getUnreadSummary() : null;
+                    const dmUnread = (unreadSummary && dmKey) ? (unreadSummary.byRoom.get(dmKey) || 0) : 0;
+                    const grpUnread = (unreadSummary && grpKey) ? (unreadSummary.byRoom.get(grpKey) || 0) : 0;
+
+                    let groupMemberHtml = '';
+                    if (isGroupTask && myGroupName) {
+                        const slug = myGroupName.toLowerCase().replace(/\s+/g, '');
+                        const teammateIds = new Set(
+                            (currentGroupScoresList || [])
+                                .filter(gs => Number(gs.assessment_id) === Number(a.id) && String(gs.nama_kelompok || '').trim().toLowerCase().replace(/\s+/g, '') === slug)
+                                .map(gs => Number(gs.student_id))
+                        );
+                        if (currentPortalStudent?.id) teammateIds.add(Number(currentPortalStudent.id));
+                        const teammateNames = [...teammateIds]
+                            .map(id => currentClassmatesList.find(c => Number(c.id) === id)?.nama || (id === Number(currentPortalStudent?.id) ? currentPortalStudent.nama : `Siswa #${id}`))
+                            .sort((x, y) => x.localeCompare(y, 'id'));
+                        groupMemberHtml = `
+                            <div class="p-2.5 rounded-xl bg-indigo-50/70 dark:bg-indigo-950/40 border border-indigo-200/80 dark:border-indigo-800/80 flex flex-wrap items-center justify-between gap-2 text-[11px]">
+                                <div class="min-w-0">
+                                    <span class="font-extrabold text-indigo-800 dark:text-indigo-200">👥 ${escapeHtmlSafe(myGroupName)}</span>
+                                    <span class="text-slate-600 dark:text-slate-300 ml-1">• Anggota: ${escapeHtmlSafe(teammateNames.join(', '))}</span>
+                                </div>
+                                <button type="button" onclick="openStudentGroupTaskChat(${a.id}, '${escapeHtmlSafe(myGroupName).replace(/'/g, "\\'")}')" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold shadow-xs transition shrink-0">
+                                    <i class="fa-solid fa-users"></i>
+                                    <span>Chat Kelompok</span>
+                                    <span data-stu-chat-badge-room="${escapeHtmlSafe(grpKey)}" class="${grpUnread > 0 ? '' : 'hidden'} px-1.5 py-0.5 rounded-full text-[9px] font-black bg-rose-500 text-white leading-none">${grpUnread}</span>
+                                </button>
+                            </div>
+                        `;
+                    } else if (isGroupTask) {
+                        groupMemberHtml = `
+                            <div class="text-[11px] text-slate-500 dark:text-slate-400 italic">
+                                👥 Tugas Kelompok — Ruang Chat Kelompok otomatis terbuka setelah guru menetapkan nama kelompok Anda.
+                            </div>
+                        `;
+                    }
+
+                    return `
+                        <div class="pt-2 border-t border-slate-200/80 dark:border-slate-700/80 space-y-2">
+                            ${groupMemberHtml}
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <span class="text-[11px] text-slate-500 dark:text-slate-400">Ada kendala atau pertanyaan tentang tugas ini?</span>
+                                <button type="button" onclick="openStudentAskTeacherChat(${a.id})" class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-white dark:bg-slate-900 hover:bg-blue-50 dark:hover:bg-blue-950/60 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 text-[11px] font-extrabold shadow-xs transition">
+                                    <i class="fa-regular fa-comment-dots"></i>
+                                    <span>Tanya Guru</span>
+                                    <span data-stu-chat-badge-room="${escapeHtmlSafe(dmKey)}" class="${dmUnread > 0 ? '' : 'hidden'} px-1.5 py-0.5 rounded-full text-[9px] font-black bg-rose-500 text-white leading-none">${dmUnread}</span>
+                                </button>
+                            </div>
+                        </div>
+                    `;
+                })()}
             </div>
         `;
     }).join('');
@@ -1372,11 +1516,11 @@ function renderStudentAnnouncementsTab() {
         return `
             <div class="p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/50 dark:bg-slate-800/50 space-y-3">
                 <div class="flex flex-wrap items-center justify-between gap-2">
-                    <span class="px-2.5 py-0.5 rounded text-[11px] font-extrabold bg-indigo-100 text-indigo-800">📘 ${an.mapel}</span>
-                    <span class="text-[11px] text-slate-400">${dateStr} • ${tch?.nama_lengkap || 'Guru'}</span>
+                    <span class="px-2.5 py-0.5 rounded text-[11px] font-extrabold bg-indigo-100 text-indigo-800">📘 ${escapeHtmlSafe(an.mapel)}</span>
+                    <span class="text-[11px] text-slate-400">${dateStr} • ${escapeHtmlSafe(tch?.nama_lengkap || 'Guru')}</span>
                 </div>
-                <h4 class="font-extrabold text-base text-slate-900 dark:text-white">${an.judul}</h4>
-                <p class="text-xs sm:text-sm text-slate-700 dark:text-slate-300 whitespace-pre-line bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-slate-200 dark:border-slate-700">${an.isi}</p>
+                <h4 class="font-extrabold text-base text-slate-900 dark:text-white">${escapeHtmlSafe(an.judul)}</h4>
+                <div class="rich-content text-xs sm:text-sm text-slate-700 dark:text-slate-200 bg-white dark:bg-slate-900 p-3.5 rounded-xl border border-slate-200 dark:border-slate-700 leading-relaxed">${typeof renderRichHtmlSafe === 'function' ? renderRichHtmlSafe(an.isi) : escapeHtmlSafe(an.isi)}</div>
 
                 <div class="pt-2 space-y-2">
                     <span class="text-[11px] font-extrabold text-slate-500">💬 Diskusi & Pertanyaan (${comments.length})</span>
@@ -1384,10 +1528,10 @@ function renderStudentAnnouncementsTab() {
                         ${comments.map(c => `
                             <div class="p-2.5 rounded-xl text-xs ${c.author_role === 'guru' ? 'bg-blue-50 dark:bg-blue-950/60 border border-blue-200 dark:border-blue-800' : 'bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-700'}">
                                 <div class="flex items-center justify-between">
-                                    <b class="${c.author_role === 'guru' ? 'text-blue-800 dark:text-blue-300' : 'text-slate-800 dark:text-slate-200'}">${c.author_name} ${c.author_role === 'guru' ? '(Guru)' : ''}</b>
+                                    <b class="${c.author_role === 'guru' ? 'text-blue-800 dark:text-blue-300' : 'text-slate-800 dark:text-slate-200'}">${escapeHtmlSafe(c.author_name)} ${c.author_role === 'guru' ? '(Guru)' : ''}</b>
                                     <span class="text-[10px] text-slate-400">${new Date(c.created_at).toLocaleTimeString('id-ID', { hour: '2-digit', minute: '2-digit' })}</span>
                                 </div>
-                                <p class="text-slate-700 dark:text-slate-300 mt-0.5">${c.komentar}</p>
+                                <p class="text-slate-700 dark:text-slate-300 mt-0.5">${escapeHtmlSafe(c.komentar)}</p>
                             </div>
                         `).join('')}
                     </div>
@@ -1670,399 +1814,7 @@ function setUploadControlsDisabled(disabled) {
     document.getElementById('portal-link-label').disabled = disabled;
 }
 
-// ==================== KUIS ONLINE SISWA ====================
-function openStudentQuizModal(assessmentId) {
-    const ass = currentAssessmentsList.find(a => Number(a.id) === Number(assessmentId));
-    const quizData = parseStuQuizDataSafe(ass?.quiz_data);
-    if (!ass || !quizData || !Array.isArray(quizData.questions) || !quizData.questions.length) {
-        return showToast('Soal kuis belum tersedia.', 'error');
-    }
-
-    let questions = quizData.questions.map(q => ({ ...q }));
-    if (quizData.shuffle) {
-        questions.sort(() => Math.random() - 0.5);
-    }
-
-    const durMins = Number(quizData.duration_minutes || 0);
-    activeStuQuizState = {
-        assObj: ass,
-        quizData,
-        questions,
-        answers: {},
-        currentIndex: 0,
-        startedAtMs: Date.now(),
-        deadlineMs: durMins > 0 ? Date.now() + durMins * 60000 : null,
-        mode: 'run',
-        confirmOpen: false,
-        submitting: false,
-        attemptResult: null
-    };
-
-    document.getElementById('stu-quiz-title').innerText = `🧩 ${ass.judul}`;
-    document.getElementById('stu-quiz-subtitle').innerText = `${ass.mapel} • ${questions.length} Soal${durMins ? ` • Waktu ${durMins} Menit` : ''}`;
-
-    if (stuQuizTimerInterval) {
-        clearInterval(stuQuizTimerInterval);
-        stuQuizTimerInterval = null;
-    }
-    const timerBadge = document.getElementById('stu-quiz-timer-badge');
-    if (activeStuQuizState.deadlineMs && timerBadge) {
-        timerBadge.classList.remove('hidden');
-        const tickQuiz = () => {
-            if (!activeStuQuizState || activeStuQuizState.mode !== 'run') return;
-            const diff = activeStuQuizState.deadlineMs - Date.now();
-            if (diff <= 0) {
-                timerBadge.innerText = '⏳ 00:00';
-                clearInterval(stuQuizTimerInterval);
-                stuQuizTimerInterval = null;
-                showToast('⏰ Waktu habis! Jawaban kuis dikirim otomatis.', 'info');
-                submitStuQuizAnswers();
-                return;
-            }
-            timerBadge.innerText = `⏳ ${formatStuCountdownMs(diff)}`;
-        };
-        tickQuiz();
-        stuQuizTimerInterval = setInterval(tickQuiz, 1000);
-    } else if (timerBadge) {
-        timerBadge.classList.add('hidden');
-    }
-
-    renderStudentQuizModal();
-    document.getElementById('modal-student-quiz').classList.remove('hidden');
-}
-
-function openStudentQuizReviewModal(assessmentId) {
-    const ass = currentAssessmentsList.find(a => Number(a.id) === Number(assessmentId));
-    const quizData = parseStuQuizDataSafe(ass?.quiz_data);
-    const sc = currentScoresList.find(s => Number(s.assessment_id) === Number(assessmentId));
-    const attempt = parseStuQuizDataSafe(sc?.quiz_answers)
-        || parseStuQuizDataSafe(localStorage.getItem(`sipantau_stu_quiz_attempt_${currentPortalStudent?.id}_${assessmentId}`));
-
-    if (!ass || !quizData || !attempt) {
-        return showToast('Pembahasan kuis tidak tersedia pada perangkat ini.', 'info');
-    }
-
-    if (stuQuizTimerInterval) {
-        clearInterval(stuQuizTimerInterval);
-        stuQuizTimerInterval = null;
-    }
-    document.getElementById('stu-quiz-timer-badge')?.classList.add('hidden');
-
-    activeStuQuizState = {
-        assObj: ass,
-        quizData,
-        questions: quizData.questions || [],
-        answers: {},
-        currentIndex: 0,
-        mode: 'review',
-        attemptResult: attempt
-    };
-
-    document.getElementById('stu-quiz-title').innerText = `📊 Hasil Kuis: ${ass.judul}`;
-    document.getElementById('stu-quiz-subtitle').innerText = `${ass.mapel} • Skor Akhir: ${sc?.nilai ?? attempt.score}`;
-    renderStudentQuizModal();
-    document.getElementById('modal-student-quiz').classList.remove('hidden');
-}
-
-function closeStudentQuizModal() {
-    if (activeStuQuizState?.submitting) return;
-    if (stuQuizTimerInterval) {
-        clearInterval(stuQuizTimerInterval);
-        stuQuizTimerInterval = null;
-    }
-    activeStuQuizState = null;
-    document.getElementById('modal-student-quiz').classList.add('hidden');
-}
-
-function selectStuQuizOption(qId, optIdx) {
-    if (!activeStuQuizState || activeStuQuizState.mode !== 'run') return;
-    activeStuQuizState.answers[String(qId)] = Number(optIdx);
-    activeStuQuizState.confirmOpen = false;
-    renderStudentQuizModal();
-}
-
-function inputStuQuizShort(qId, val) {
-    if (!activeStuQuizState || activeStuQuizState.mode !== 'run') return;
-    activeStuQuizState.answers[String(qId)] = val;
-}
-
-function goStuQuizQuestion(nextIdx) {
-    if (!activeStuQuizState || activeStuQuizState.mode !== 'run') return;
-    const max = activeStuQuizState.questions.length - 1;
-    activeStuQuizState.currentIndex = Math.max(0, Math.min(max, nextIdx));
-    activeStuQuizState.confirmOpen = false;
-    renderStudentQuizModal();
-}
-
-function requestSubmitStuQuiz() {
-    if (!activeStuQuizState || activeStuQuizState.mode !== 'run') return;
-    activeStuQuizState.confirmOpen = true;
-    renderStudentQuizModal();
-}
-
-function cancelSubmitStuQuiz() {
-    if (!activeStuQuizState) return;
-    activeStuQuizState.confirmOpen = false;
-    renderStudentQuizModal();
-}
-
-function renderStudentQuizModal() {
-    const body = document.getElementById('stu-quiz-body');
-    const footer = document.getElementById('stu-quiz-footer');
-    if (!body || !footer || !activeStuQuizState) return;
-
-    if (activeStuQuizState.mode === 'review') {
-        const attempt = activeStuQuizState.attemptResult;
-        const qList = activeStuQuizState.quizData.questions || [];
-        const showReview = activeStuQuizState.quizData.show_review !== false;
-        const letters = ['A', 'B', 'C', 'D'];
-
-        body.innerHTML = `
-            <div class="p-4 rounded-2xl bg-gradient-to-r from-indigo-600 to-blue-600 text-white flex flex-wrap items-center justify-between gap-3 shadow-sm">
-                <div>
-                    <span class="text-[11px] uppercase font-bold text-blue-100 block">Nilai Otomatis Kuis</span>
-                    <div class="text-3xl font-black">${attempt.score}</div>
-                </div>
-                <div class="text-right text-xs">
-                    <div class="font-extrabold">${attempt.correct_count} dari ${attempt.total_questions} Soal Benar</div>
-                    <div class="text-blue-100 text-[11px]">Skor otomatis tersimpan di nilai kelas</div>
-                </div>
-            </div>
-            ${showReview ? `
-                <div class="space-y-2.5">
-                    ${(attempt.items || []).map((it, idx) => {
-                        const q = qList.find(qq => String(qq.id) === String(it.q_id)) || {};
-                        const userAnsText = q.type === 'short'
-                            ? (it.user_answer || '(Tidak dijawab)')
-                            : (it.user_answer !== null && it.user_answer !== undefined ? `${letters[Number(it.user_answer)]}. ${(q.options || [])[Number(it.user_answer)] || ''}` : '(Tidak dijawab)');
-                        const keyText = q.type === 'short'
-                            ? (q.accepted_answers || []).join(' / ')
-                            : `${letters[Number(q.correct_index)]}. ${(q.options || [])[Number(q.correct_index)] || ''}`;
-                        return `
-                            <div class="p-3.5 rounded-xl border ${it.is_correct ? 'border-emerald-200 dark:border-emerald-800 bg-emerald-50/50 dark:bg-emerald-950/30' : 'border-rose-200 dark:border-rose-800 bg-rose-50/50 dark:bg-rose-950/30'} space-y-1">
-                                <div class="flex items-center justify-between font-extrabold">
-                                    <span>Soal #${idx + 1}</span>
-                                    <span class="${it.is_correct ? 'text-emerald-700 dark:text-emerald-400' : 'text-rose-600 dark:text-rose-400'}">${it.is_correct ? `✅ Benar (+${it.points_earned})` : '❌ Salah'}</span>
-                                </div>
-                                <div class="font-semibold text-slate-900 dark:text-white">${escapeHtmlSafe(q.prompt || '-')}</div>
-                                <div class="text-[11px] text-slate-600 dark:text-slate-300">Jawaban Anda: <b>${escapeHtmlSafe(userAnsText)}</b></div>
-                                ${!it.is_correct ? `<div class="text-[11px] text-emerald-700 dark:text-emerald-400">Kunci Benar: <b>${escapeHtmlSafe(keyText)}</b></div>` : ''}
-                            </div>
-                        `;
-                    }).join('')}
-                </div>
-            ` : `<p class="text-center text-slate-500 py-4">Pembahasan soal disembunyikan oleh guru. Nilai Anda sudah tercatat.</p>`}
-        `;
-
-        footer.innerHTML = `
-            <span class="text-[11px] text-slate-400">Selesai pada ${new Date(attempt.submitted_at || Date.now()).toLocaleString('id-ID')}</span>
-            <button type="button" onclick="closeStudentQuizModal()" class="px-4 py-2 rounded-xl bg-slate-900 dark:bg-blue-600 text-white font-extrabold text-xs">Tutup</button>
-        `;
-        return;
-    }
-
-    const { questions, answers, currentIndex, confirmOpen } = activeStuQuizState;
-    const q = questions[currentIndex];
-    const ans = answers[String(q.id)];
-    const answeredCount = questions.filter(qq => {
-        const a = answers[String(qq.id)];
-        return a !== undefined && a !== null && String(a).trim() !== '';
-    }).length;
-    const letters = ['A', 'B', 'C', 'D'];
-
-    const navHtml = `
-        <div class="flex flex-wrap items-center gap-1.5">
-            ${questions.map((qq, idx) => {
-                const a = answers[String(qq.id)];
-                const hasAns = a !== undefined && a !== null && String(a).trim() !== '';
-                const isCur = idx === currentIndex;
-                return `<button type="button" onclick="goStuQuizQuestion(${idx})" class="w-7 h-7 rounded-lg text-[11px] font-extrabold transition ${isCur ? 'bg-indigo-600 text-white ring-2 ring-indigo-300' : hasAns ? 'bg-emerald-100 text-emerald-800 border border-emerald-300' : 'bg-slate-100 dark:bg-slate-800 text-slate-600 dark:text-slate-300 border border-slate-200 dark:border-slate-700'}">${idx + 1}</button>`;
-            }).join('')}
-        </div>
-    `;
-
-    const questionBodyHtml = q.type !== 'short'
-        ? `<div class="space-y-2">
-            ${(q.options || []).map((optText, optIdx) => {
-                if (!String(optText || '').trim()) return '';
-                const checked = Number(ans) === optIdx;
-                return `
-                    <button type="button" onclick="selectStuQuizOption('${escapeHtmlSafe(q.id)}', ${optIdx})" class="w-full text-left p-3 rounded-xl border transition flex items-center gap-3 ${checked ? 'border-indigo-500 bg-indigo-50 dark:bg-indigo-950/60 text-indigo-900 dark:text-indigo-100 ring-1 ring-indigo-500' : 'border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-800/70 hover:bg-slate-50 dark:hover:bg-slate-800'}">
-                        <span class="w-7 h-7 rounded-lg flex items-center justify-center font-extrabold text-xs shrink-0 ${checked ? 'bg-indigo-600 text-white' : 'bg-slate-100 dark:bg-slate-700 text-slate-600 dark:text-slate-300'}">${letters[optIdx]}</span>
-                        <span class="text-xs sm:text-sm font-semibold">${escapeHtmlSafe(optText)}</span>
-                    </button>
-                `;
-            }).join('')}
-           </div>`
-        : `<div class="space-y-1.5">
-            <label class="block font-bold text-slate-600 dark:text-slate-300">Ketik Jawaban Singkat Anda:</label>
-            <input type="text" value="${escapeHtmlSafe(ans || '')}" oninput="inputStuQuizShort('${escapeHtmlSafe(q.id)}', this.value)" placeholder="Tulis jawaban singkat..." class="w-full border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl p-3 text-sm font-bold outline-none focus:ring-2 focus:ring-indigo-500">
-           </div>`;
-
-    const confirmHtml = confirmOpen
-        ? `<div class="p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 flex flex-wrap items-center justify-between gap-2">
-            <span class="font-bold text-amber-900 dark:text-amber-200">
-                ${answeredCount < questions.length ? `⚠️ Masih ada ${questions.length - answeredCount} soal belum dijawab. Tetap kirim sekarang?` : '✅ Semua soal sudah terisi. Kirim dan hitung nilai sekarang?'}
-            </span>
-            <div class="flex items-center gap-2">
-                <button type="button" onclick="cancelSubmitStuQuiz()" class="px-3 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-slate-200 dark:border-slate-700 font-bold">Periksa Lagi</button>
-                <button type="button" id="btn-final-submit-quiz" onclick="submitStuQuizAnswers()" class="px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold">Ya, Kirim Kuis</button>
-            </div>
-           </div>`
-        : '';
-
-    body.innerHTML = `
-        <div class="flex flex-wrap items-center justify-between gap-2">
-            <span class="font-extrabold text-slate-500">Soal ${currentIndex + 1} dari ${questions.length} • Terjawab ${answeredCount}/${questions.length}</span>
-            <span class="px-2 py-0.5 rounded-full bg-slate-100 dark:bg-slate-800 font-bold text-slate-600 dark:text-slate-300">Bobot: ${q.points || 1} poin</span>
-        </div>
-        ${navHtml}
-        <div class="p-4 rounded-2xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/40 space-y-3">
-            <div class="text-sm sm:text-base font-extrabold text-slate-900 dark:text-white whitespace-pre-line leading-relaxed">${escapeHtmlSafe(q.prompt)}</div>
-            ${questionBodyHtml}
-        </div>
-        ${confirmHtml}
-    `;
-
-    footer.innerHTML = `
-        <div class="flex items-center gap-2">
-            <button type="button" onclick="goStuQuizQuestion(${currentIndex - 1})" ${currentIndex === 0 ? 'disabled class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 font-bold text-xs opacity-60 cursor-not-allowed"' : 'class="px-3 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs hover:bg-slate-300"'}>← Sebelumnya</button>
-            <button type="button" onclick="goStuQuizQuestion(${currentIndex + 1})" ${currentIndex >= questions.length - 1 ? 'disabled class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-400 font-bold text-xs opacity-60 cursor-not-allowed"' : 'class="px-3 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs hover:bg-slate-300"'}>Berikutnya →</button>
-        </div>
-        <button type="button" onclick="requestSubmitStuQuiz()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-sm">
-            ✅ Selesai & Kirim
-        </button>
-    `;
-}
-
-async function submitStuQuizAnswers() {
-    if (!activeStuQuizState || activeStuQuizState.submitting || !currentPortalStudent) return;
-    activeStuQuizState.submitting = true;
-    if (stuQuizTimerInterval) {
-        clearInterval(stuQuizTimerInterval);
-        stuQuizTimerInterval = null;
-    }
-    document.getElementById('stu-quiz-timer-badge')?.classList.add('hidden');
-
-    const { assObj, quizData, questions, answers, startedAtMs } = activeStuQuizState;
-    const orderedQuestions = quizData.questions || questions;
-    let totalPts = 0;
-    let earnedPts = 0;
-    let correctCount = 0;
-
-    const items = orderedQuestions.map(q => {
-        const pts = Math.max(1, Number(q.points || 1));
-        totalPts += pts;
-        const rawAns = answers[String(q.id)];
-        let isCorrect = false;
-        let normalizedUserAns = null;
-
-        if (q.type === 'short') {
-            const userStr = String(rawAns || '').trim();
-            normalizedUserAns = userStr;
-            const userNorm = userStr.toLowerCase().replace(/\s+/g, ' ');
-            const keys = (q.accepted_answers || []).map(k => String(k || '').trim().toLowerCase().replace(/\s+/g, ' ')).filter(Boolean);
-            isCorrect = Boolean(userNorm && keys.includes(userNorm));
-        } else {
-            normalizedUserAns = (rawAns !== undefined && rawAns !== null && rawAns !== '') ? Number(rawAns) : null;
-            isCorrect = normalizedUserAns !== null && normalizedUserAns === Number(q.correct_index);
-        }
-
-        if (isCorrect) {
-            earnedPts += pts;
-            correctCount++;
-        }
-
-        return {
-            q_id: q.id,
-            type: q.type,
-            user_answer: normalizedUserAns,
-            is_correct: isCorrect,
-            points_earned: isCorrect ? pts : 0,
-            points_max: pts
-        };
-    });
-
-    const finalScore = totalPts > 0 ? Math.round((earnedPts / totalPts) * 1000) / 10 : 0;
-    const submittedIso = new Date().toISOString();
-    const attemptPayload = {
-        submitted_at: submittedIso,
-        duration_used_sec: Math.max(1, Math.round((Date.now() - startedAtMs) / 1000)),
-        correct_count: correctCount,
-        total_questions: orderedQuestions.length,
-        score: finalScore,
-        items
-    };
-
-    const summaryItem = {
-        type: 'quiz_result',
-        name: `Hasil Kuis: ${finalScore} (${correctCount}/${orderedQuestions.length} Benar)`,
-        score: finalScore,
-        correct: correctCount,
-        total: orderedQuestions.length,
-        submitted_at: submittedIso
-    };
-    const serializedSummary = JSON.stringify([summaryItem]);
-
-    localStorage.setItem(`sipantau_stu_quiz_attempt_${currentPortalStudent.id}_${assObj.id}`, JSON.stringify(attemptPayload));
-
-    try {
-        const { data: existing } = await db.from('scores')
-            .select('*')
-            .eq('assessment_id', assObj.id)
-            .eq('student_id', currentPortalStudent.id)
-            .maybeSingle();
-
-        const basePayload = {
-            status_pengajuan: 'approved',
-            status_kumpul: true,
-            nilai: finalScore,
-            link_tugas_siswa: serializedSummary
-        };
-        const fullPayload = { ...basePayload, quiz_answers: attemptPayload };
-
-        let saveErr = null;
-        if (existing) {
-            const res = await db.from('scores').update(fullPayload).eq('id', existing.id);
-            if (res.error && /quiz_answers|does not exist|schema cache/i.test(res.error.message || '')) {
-                const fallbackRes = await db.from('scores').update(basePayload).eq('id', existing.id);
-                saveErr = fallbackRes.error;
-            } else {
-                saveErr = res.error;
-            }
-        } else {
-            const res = await db.from('scores').insert([{
-                assessment_id: assObj.id,
-                student_id: currentPortalStudent.id,
-                ...fullPayload
-            }]);
-            if (res.error && /quiz_answers|does not exist|schema cache/i.test(res.error.message || '')) {
-                const fallbackRes = await db.from('scores').insert([{
-                    assessment_id: assObj.id,
-                    student_id: currentPortalStudent.id,
-                    ...basePayload
-                }]);
-                saveErr = fallbackRes.error;
-            } else {
-                saveErr = res.error;
-            }
-        }
-
-        if (saveErr) throw new Error(saveErr.message);
-
-        activeStuQuizState.submitting = false;
-        activeStuQuizState.mode = 'review';
-        activeStuQuizState.attemptResult = attemptPayload;
-        document.getElementById('stu-quiz-title').innerText = `📊 Hasil Kuis: ${assObj.judul}`;
-        document.getElementById('stu-quiz-subtitle').innerText = `${assObj.mapel} • Skor Akhir: ${finalScore}`;
-        renderStudentQuizModal();
-        showToast(`🎉 Kuis selesai! Skor Anda: ${finalScore}`);
-        await loadAllStudentLMSData();
-    } catch (err) {
-        activeStuQuizState.submitting = false;
-        showToast('❌ Gagal menyimpan hasil kuis: ' + err.message, 'error');
-    }
-}
+// ==================== KUIS ONLINE SISWA (DIEKSTRAK KE js/siswa-quiz.js) ====================
 
 function showToast(msg, type = 'success') {
     const t = document.getElementById('toast');

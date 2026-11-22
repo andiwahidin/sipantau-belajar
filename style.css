@@ -1,5 +1,5 @@
 /* ============================================================================
-   PANTAU BELAJAR — STYLE.CSS (v9.0 — ADAPTIVE LIGHT/DARK & MODAL 360°)
+   PANTAU BELAJAR — STYLE.CSS (v10.0 — MODERN CLEAN EDTECH & ACCESSIBLE MOTION)
    ============================================================================ */
 
 :root {
@@ -10,6 +10,9 @@
     --text-secondary: #475569;
     --scrollbar-track: #f1f5f9;
     --scrollbar-thumb: #cbd5e1;
+    --font-display: 'Plus Jakarta Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif;
+    --font-body: 'DM Sans', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    --font-mono: 'JetBrains Mono', ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
 }
 
 html.dark {
@@ -33,21 +36,33 @@ body {
 }
 
 body {
-    font-family: 'Inter', system-ui, -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+    font-family: var(--font-body);
     background-color: var(--bg-canvas);
     color: var(--text-primary);
-    margin: 0;
-    padding: 0;
+    -webkit-font-smoothing: antialiased;
+    -moz-osx-font-smoothing: grayscale;
+}
+
+h1, h2, h3, h4, .font-display {
+    font-family: var(--font-display);
+    text-wrap: balance;
+}
+
+.font-mono, code, pre {
+    font-family: var(--font-mono);
+}
+
+.tabular-nums,
+table td,
+table th {
+    font-variant-numeric: tabular-nums;
 }
 
 canvas {
     max-width: 100% !important;
 }
 
-/* Utilitas dasar & responsivitas sidebar */
-.hidden {
-    display: none;
-}
+/* Responsivitas sidebar desktop */
 
 @media (min-width: 1024px) {
     #main-sidebar,
@@ -81,13 +96,23 @@ input:focus,
 select:focus,
 textarea:focus {
     outline: none;
-    border-color: #3b82f6;
-    box-shadow: 0 0 0 3px rgba(59, 130, 246, 0.15);
+    border-color: #2563eb;
+    box-shadow: 0 0 0 3px rgba(37, 99, 235, 0.16);
+}
+
+button:focus-visible,
+a:focus-visible {
+    outline: 2px solid #2563eb;
+    outline-offset: 2px;
 }
 
 button {
     cursor: pointer;
-    transition: all 0.15s ease-in-out;
+    transition: background-color 0.16s ease, border-color 0.16s ease, color 0.16s ease, transform 0.14s ease, opacity 0.14s ease;
+}
+
+button:active:not(:disabled) {
+    transform: scale(0.985);
 }
 
 button:disabled {
@@ -142,8 +167,21 @@ html.dark #w360-ai-output b {
 #modal-group-manager > div,
 #modal-wali-manage > div,
 #modal-app-confirm > div,
+#modal-app-prompt > div,
+#modal-quiz-builder > div,
+#modal-quiz-student-detail > div,
+#modal-student-quiz > div,
 #guru-ai-chat-panel {
-    animation: modalFadeIn 0.18s ease-out;
+    animation: modalFadeIn 0.18s cubic-bezier(0.22, 1, 0.36, 1);
+}
+
+@media (prefers-reduced-motion: reduce) {
+    *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+    }
 }
 
 /* Tipografi jawaban Markdown pada Asisten AI Dashboard Guru */
@@ -222,6 +260,159 @@ html.dark .table-sticky-col-3 thead th:nth-child(3):not([colspan]) {
 
 .mobile-bottom-nav {
     padding-bottom: env(safe-area-inset-bottom, 0px);
+}
+
+/* Rich Text Editor & Tampilan Konten Terformat (Materi & Pengumuman) */
+.rich-tb-btn {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    width: 1.85rem;
+    height: 1.75rem;
+    border-radius: 0.5rem;
+    font-size: 0.72rem;
+    color: inherit;
+    background: transparent;
+    border: 1px solid transparent;
+}
+
+.rich-tb-btn:hover {
+    background-color: rgba(148, 163, 184, 0.2);
+}
+
+.rich-tb-btn.is-active {
+    background-color: #dbeafe;
+    color: #1d4ed8;
+    border-color: #93c5fd;
+}
+
+html.dark .rich-tb-btn.is-active {
+    background-color: rgba(37, 99, 235, 0.28);
+    color: #93c5fd;
+    border-color: rgba(59, 130, 246, 0.5);
+}
+
+.rich-editor-body:empty::before {
+    content: attr(data-placeholder);
+    color: #94a3b8;
+    pointer-events: none;
+    display: block;
+}
+
+.rich-content h1,
+.rich-content h2 {
+    font-size: 1.15rem;
+    font-weight: 800;
+    line-height: 1.35;
+    margin: 0.45rem 0 0.35rem;
+    color: #0f172a;
+}
+
+.rich-content h3,
+.rich-content h4 {
+    font-size: 0.98rem;
+    font-weight: 800;
+    line-height: 1.35;
+    margin: 0.4rem 0 0.3rem;
+    color: #1e293b;
+}
+
+html.dark .rich-content h1,
+html.dark .rich-content h2,
+html.dark .rich-content h3,
+html.dark .rich-content h4 {
+    color: #f8fafc;
+}
+
+.rich-content p {
+    margin: 0.25rem 0;
+}
+
+.rich-content p:first-child {
+    margin-top: 0;
+}
+
+.rich-content p:last-child {
+    margin-bottom: 0;
+}
+
+.rich-content ul,
+.rich-content ol {
+    padding-left: 1.35rem;
+    margin: 0.35rem 0;
+}
+
+.rich-content ul {
+    list-style-type: disc;
+}
+
+.rich-content ol {
+    list-style-type: decimal;
+}
+
+.rich-content li {
+    margin: 0.15rem 0;
+}
+
+.rich-content blockquote {
+    border-left: 3px solid #6366f1;
+    padding: 0.35rem 0.75rem;
+    margin: 0.45rem 0;
+    background: rgba(99, 102, 241, 0.06);
+    border-radius: 0 0.5rem 0.5rem 0;
+    font-style: italic;
+}
+
+html.dark .rich-content blockquote {
+    background: rgba(99, 102, 241, 0.14);
+}
+
+.rich-content pre {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.85em;
+    background: #0f172a;
+    color: #e2e8f0;
+    padding: 0.65rem 0.8rem;
+    border-radius: 0.6rem;
+    overflow-x: auto;
+    margin: 0.45rem 0;
+}
+
+.rich-content code {
+    font-family: ui-monospace, SFMono-Regular, Menlo, monospace;
+    font-size: 0.88em;
+    background: rgba(148, 163, 184, 0.2);
+    padding: 0.08rem 0.3rem;
+    border-radius: 0.3rem;
+}
+
+.rich-content pre code {
+    background: transparent;
+    padding: 0;
+}
+
+.rich-content a {
+    color: #2563eb;
+    text-decoration: underline;
+    font-weight: 600;
+    word-break: break-word;
+}
+
+html.dark .rich-content a {
+    color: #60a5fa;
+}
+
+.rich-content hr {
+    border: 0;
+    border-top: 1px solid var(--border-subtle);
+    margin: 0.65rem 0;
+}
+
+.rich-content img {
+    max-width: 100%;
+    height: auto;
+    border-radius: 0.75rem;
+    margin: 0.45rem 0;
 }
 
 /* Pengaturan cetak browser */

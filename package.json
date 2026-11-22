@@ -7,11 +7,16 @@
   "scripts": {
     "dev": "node server.js",
     "start": "node server.js",
-    "build": "node --check server.js && node --check config.js && node --check app-guru.js && node --check app-siswa.js && node --check public/pwa.js && node --check public/sw.js",
-    "lint": "node --check server.js && node --check config.js && node --check app-guru.js && node --check app-siswa.js && node --check public/pwa.js && node --check public/sw.js"
+    "build:css": "tailwindcss -i ./src/tailwind-input.css -o ./tailwind.css --minify",
+    "build": "npm run build:css && node --check server.js && node --check config.js && node --check js/auth-session.js && node --check js/rich-editor.js && node --check js/task-chat.js && node --check js/guru-core.js && node --check js/guru-dashboard-pdf.js && node --check js/guru-kelas-penilaian.js && node --check js/guru-quiz.js && node --check js/guru-wali.js && node --check js/guru-integrations-chat.js && node --check app-siswa.js && node --check js/siswa-quiz.js && node --check public/pwa.js && node --check public/sw.js",
+    "lint": "node --check server.js && node --check config.js && node --check js/auth-session.js && node --check js/rich-editor.js && node --check js/task-chat.js && node --check js/guru-core.js && node --check js/guru-dashboard-pdf.js && node --check js/guru-kelas-penilaian.js && node --check js/guru-quiz.js && node --check js/guru-wali.js && node --check js/guru-integrations-chat.js && node --check app-siswa.js && node --check js/siswa-quiz.js && node --check public/pwa.js && node --check public/sw.js"
   },
   "dependencies": {
     "@google/genai": "^3.6.1",
     "express": "^5.3.0"
+  },
+  "devDependencies": {
+    "@tailwindcss/cli": "^4.3.5",
+    "tailwindcss": "^4.3.5"
   }
 }

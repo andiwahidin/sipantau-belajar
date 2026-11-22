@@ -16,19 +16,14 @@
     <link rel="apple-touch-icon" href="/apple-touch-icon.png" />
     <link rel="icon" type="image/svg+xml" href="/icon.svg" />
     <link rel="icon" type="image/png" sizes="192x192" href="/pwa-192x192.png" />
-    <script src="https://cdn.tailwindcss.com/3.4.16"></script>
+    <link rel="preconnect" href="https://fonts.googleapis.com" />
+    <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+    <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" />
+    <link rel="stylesheet" href="tailwind.css?v=1.5">
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
+    <link rel="stylesheet" href="style.css?v=10.0">
     <script>
-        tailwind.config = {
-            darkMode: 'class',
-            theme: {
-                extend: {
-                    colors: {
-                        slate: { 850: '#172033', 950: '#0b1120' }
-                    }
-                }
-            }
-        };
-        // Deteksi otomatis tema perangkat (Light / Dark)
+        // Deteksi otomatis tema perangkat (Light / Dark) sebelum render agar bebas flicker
         (function initAutoTheme() {
             const savedTheme = localStorage.getItem('sipantau_theme');
             const prefersDark = window.matchMedia('(prefers-color-scheme: dark)').matches;
@@ -37,10 +32,8 @@
             }
         })();
     </script>
-    <script src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
+    <script defer src="https://cdn.jsdelivr.net/npm/@supabase/supabase-js@2"></script>
     <script defer src="https://cdn.jsdelivr.net/npm/chart.js"></script>
-    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="style.css?v=9.5">
 </head>
 <body class="min-h-screen flex flex-col bg-[#f8fafc] dark:bg-slate-950 text-slate-800 dark:text-slate-100 antialiased transition-colors duration-200">
 
@@ -164,6 +157,10 @@
                     <i class="fa-solid fa-list-check w-4 text-center"></i> Tugas & Nilai
                     <span id="badge-guru-nilai" class="ml-auto hidden px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-amber-500 text-white">0</span>
                 </button>
+                <button type="button" id="gtab-taskchat" onclick="openGuruTaskChatHub(); toggleMobileSidebar(true)" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
+                    <i class="fa-solid fa-comments w-4 text-center"></i> Chat Kelas & Tugas
+                    <span id="badge-guru-taskchat" class="ml-auto hidden px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-rose-500 text-white">0</span>
+                </button>
                 <button id="gtab-absen" onclick="switchGuruTab('absen'); toggleMobileSidebar(true)" class="w-full flex items-center gap-3 px-3.5 py-2.5 rounded-xl text-xs sm:text-sm font-bold text-slate-600 dark:text-slate-300 hover:bg-slate-100 dark:hover:bg-slate-800 transition">
                     <i class="fa-regular fa-calendar-check w-4 text-center"></i> Presensi
                 </button>
@@ -200,38 +197,42 @@
         <div class="flex-1 lg:ml-64 flex flex-col min-w-0 w-full max-w-full">
 
             <!-- TOPBAR -->
-            <header class="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-30 px-3 sm:px-6 py-2.5 sm:py-3 flex items-center justify-between gap-1.5 sm:gap-3">
-                <div class="flex items-center gap-2 sm:gap-3 shrink-0">
-                    <button type="button" onclick="toggleMobileSidebar()" class="lg:hidden p-2 rounded-xl bg-slate-100 dark:bg-slate-800 text-slate-700 dark:text-slate-200"><i class="fa-solid fa-bars"></i></button>
-                    <div class="relative hidden sm:block w-64">
-                        <i class="fa-solid fa-magnifying-glass text-slate-400 text-xs absolute left-3.5 top-3"></i>
-                        <input type="text" oninput="onGlobalSearchInput(this.value)" placeholder="Cari nama siswa atau NISN..." class="w-full pl-9 pr-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-blue-500">
+            <header class="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-30 px-3 sm:px-5 lg:px-6 py-2.5 flex items-center justify-between gap-2 sm:gap-3">
+                <div class="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1 max-w-sm">
+                    <button type="button" onclick="toggleMobileSidebar()" class="lg:hidden w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0 transition" aria-label="Buka Menu">
+                        <i class="fa-solid fa-bars"></i>
+                    </button>
+                    <div class="relative hidden sm:block flex-1 min-w-[140px]">
+                        <i class="fa-solid fa-magnifying-glass text-slate-400 text-xs absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"></i>
+                        <input type="text" oninput="onGlobalSearchInput(this.value)" placeholder="Cari siswa atau NISN..." class="w-full pl-8 pr-3 py-2 text-xs bg-slate-50 dark:bg-slate-800 border border-slate-200 dark:border-slate-700 rounded-xl outline-none focus:ring-2 focus:ring-blue-500">
                     </div>
                 </div>
 
-                <div class="flex items-center gap-1.5 sm:gap-2.5 justify-end min-w-0">
+                <div class="flex items-center gap-1.5 sm:gap-2 justify-end shrink-0">
                     <!-- PEMILIH PERIODE AKADEMIK OTOMATIS -->
-                    <div class="flex items-center gap-1 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/80 px-2 sm:px-2.5 py-1.5 rounded-xl min-w-0 shrink">
-                        <span class="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hidden md:inline">🗓️ Periode:</span>
-                        <select id="guru-active-period" onchange="onGuruPeriodChange()" class="bg-transparent text-[11px] sm:text-xs font-extrabold text-indigo-900 dark:text-indigo-200 outline-none cursor-pointer border-0 p-0 max-w-[115px] sm:max-w-none truncate">
+                    <div class="flex items-center gap-1.5 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/80 px-2.5 py-1.5 rounded-xl shrink-0 whitespace-nowrap">
+                        <span class="text-xs leading-none shrink-0">🗓️</span>
+                        <span class="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hidden xl:inline">Periode:</span>
+                        <select id="guru-active-period" onchange="onGuruPeriodChange()" class="bg-transparent text-[11px] sm:text-xs font-extrabold text-indigo-900 dark:text-indigo-200 outline-none cursor-pointer border-0 p-0 whitespace-nowrap">
                             <option value="Semester Ganjil 2026">Ganjil 2026</option>
                         </select>
                     </div>
 
-                    <button type="button" onclick="window.triggerPWAInstall && window.triggerPWAInstall()" data-pwa-install-trigger data-pwa-compact="true" class="hidden sm:inline-flex items-center gap-1 px-2.5 py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] font-extrabold shadow-sm shrink-0 transition" title="Pasang PantauBelajar sebagai Aplikasi">
-                        <i class="fa-solid fa-download"></i>
-                        <span data-pwa-label>Install</span>
+                    <button type="button" onclick="openGuruTaskChatHub()" class="relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800 flex items-center justify-center text-xs sm:text-sm shrink-0 transition" title="Chat Tugas & Grup Kelompok">
+                        <i class="fa-solid fa-comments"></i>
+                        <span id="badge-guru-taskchat-top" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-black bg-rose-500 text-white flex items-center justify-center shadow-sm">0</span>
                     </button>
-                    <button type="button" onclick="toggleAppTheme()" class="p-1.5 sm:p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold shrink-0" title="Ubah Tema Terang/Gelap">🌗</button>
 
-                    <div id="user-badge" class="hidden items-center gap-1.5 sm:gap-2.5 shrink-0">
-                        <div id="topbar-avatar" class="w-7 h-7 sm:w-8 sm:h-8 rounded-full bg-blue-600 text-white font-extrabold text-[11px] sm:text-xs flex items-center justify-center shrink-0">GR</div>
-                        <div class="hidden sm:block text-left">
-                            <span id="user-display-name" class="block text-xs font-extrabold text-slate-900 dark:text-white leading-tight max-w-[140px] truncate">Guru</span>
+                    <button type="button" onclick="toggleAppTheme()" class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold flex items-center justify-center shrink-0 transition" title="Ubah Tema Terang/Gelap">🌗</button>
+
+                    <div id="user-badge" class="hidden items-center gap-1.5 sm:gap-2 shrink-0">
+                        <div id="topbar-avatar" class="w-8 h-8 rounded-full bg-blue-600 text-white font-extrabold text-xs flex items-center justify-center shrink-0">GR</div>
+                        <div class="hidden xl:block text-left">
+                            <span id="user-display-name" class="block text-xs font-extrabold text-slate-900 dark:text-white leading-tight max-w-[135px] truncate">Guru</span>
                             <span id="user-role-subtitle" class="block text-[10px] text-slate-500 dark:text-slate-400">Guru & Pembimbing</span>
                         </div>
-                        <button onclick="openPasswordModal()" class="p-1.5 sm:p-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 text-slate-600 dark:text-slate-300 text-xs shrink-0" title="Ubah Password">🔑</button>
-                        <button onclick="logout()" class="px-2 sm:px-3 py-1 sm:py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 text-rose-600 dark:text-rose-400 text-[11px] sm:text-xs font-extrabold border border-rose-200 dark:border-rose-900 shrink-0">Keluar</button>
+                        <button type="button" onclick="openPasswordModal()" class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs flex items-center justify-center shrink-0 transition" title="Ubah Password">🔑</button>
+                        <button type="button" onclick="logout()" class="px-2.5 sm:px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 text-[11px] sm:text-xs font-extrabold border border-rose-200 dark:border-rose-900 shrink-0 whitespace-nowrap transition">Keluar</button>
                     </div>
                 </div>
             </header>
@@ -378,12 +379,20 @@
 
                 <!-- ==================== TAB 2: MATERI PEMBELAJARAN ==================== -->
                 <div id="gcontent-materi" class="hidden space-y-5">
-                    <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
-                        <div>
-                            <h3 class="font-extrabold text-sm text-slate-900 dark:text-white">📘 Bagikan Materi / Modul Pembelajaran</h3>
-                            <p class="text-xs text-slate-500 dark:text-slate-400">Materi yang dipublikasikan akan langsung tampil di menu <b>Materi Belajar</b> pada LMS Siswa.</p>
+                    <div id="mat-form-card" class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <div>
+                                <h3 id="mat-form-title" class="font-extrabold text-sm text-slate-900 dark:text-white">📘 Bagikan Materi / Modul Pembelajaran</h3>
+                                <p class="text-xs text-slate-500 dark:text-slate-400">Materi yang dipublikasikan akan langsung tampil di menu <b>Materi Belajar</b> pada LMS Siswa.</p>
+                            </div>
+                            <button type="button" id="btn-cancel-edit-mat-top" onclick="cancelEditMaterial()" class="hidden px-3 py-1.5 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800 text-xs font-extrabold">
+                                ✕ Batal Edit
+                            </button>
                         </div>
-                        <form onsubmit="createMaterial(event)" class="space-y-3 text-xs">
+                        <div id="mat-edit-banner" class="hidden px-3.5 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200 flex items-center justify-between gap-2">
+                            <span id="mat-edit-banner-text" class="font-bold">✏️ Sedang mengedit materi...</span>
+                        </div>
+                        <form id="form-material" onsubmit="createMaterial(event)" class="space-y-3 text-xs">
                             <div class="grid grid-cols-1 sm:grid-cols-3 gap-3">
                                 <input type="text" id="mat-judul" required placeholder="Judul Materi / Bab (misal: Bab 1 - Algoritma)..." class="sm:col-span-2 border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl p-2.5">
                                 <select id="mat-publik" class="border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl p-2.5 font-bold">
@@ -391,7 +400,14 @@
                                     <option value="false">🔒 Simpan sebagai Draf</option>
                                 </select>
                             </div>
-                            <textarea id="mat-deskripsi" rows="3" placeholder="Ringkasan materi, tujuan pembelajaran, atau catatan untuk siswa..." class="w-full border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl p-2.5"></textarea>
+                            <div>
+                                <label class="block font-bold text-slate-600 dark:text-slate-300 mb-1">Isi / Ringkasan Materi (Mendukung Format Teks, Daftar, Tautan &amp; Lampiran)</label>
+                                <div id="mat-deskripsi-editor"></div>
+                            </div>
+                            <div id="mat-existing-files-box" class="hidden p-3 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-1.5">
+                                <div class="text-[11px] font-extrabold text-slate-600 dark:text-slate-300">📎 Lampiran File Tersimpan (klik ✕ untuk menghapus dari materi):</div>
+                                <div id="mat-existing-files-list" class="flex flex-wrap gap-1.5"></div>
+                            </div>
                             <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
                                 <div>
                                     <label class="block font-bold text-slate-600 dark:text-slate-300 mb-1">Tautan Referensi / Video YouTube (Opsional)</label>
@@ -403,7 +419,10 @@
                                 </div>
                             </div>
                             <div id="mat-upload-status" class="hidden text-xs font-bold text-blue-700 bg-blue-50 dark:bg-blue-950/60 p-2.5 rounded-xl border border-blue-200 dark:border-blue-800"></div>
-                            <div class="flex justify-end">
+                            <div class="flex flex-wrap justify-end gap-2">
+                                <button type="button" id="btn-cancel-edit-mat" onclick="cancelEditMaterial()" class="hidden px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold">
+                                    Batal
+                                </button>
                                 <button type="submit" id="btn-submit-material" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold shadow-sm">
                                     📤 Publikasikan Materi
                                 </button>
@@ -504,6 +523,7 @@
                                 <div class="flex flex-wrap items-center gap-1.5">
                                     <button type="button" id="btn-toggle-public" onclick="toggleAssessmentPublicVisibility()" class="px-2.5 py-1 rounded-lg text-xs font-bold bg-emerald-100 text-emerald-700">🌐 Publik</button>
                                     <button type="button" onclick="openQuizBuilderModal()" class="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-indigo-600 hover:bg-indigo-700 text-white shadow-sm">🧩 Kuis Online</button>
+                                    <button type="button" onclick="openCurrentAssessmentTaskChat('private_task')" class="px-2.5 py-1 rounded-lg text-xs font-extrabold bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800">💬 Chat Tugas</button>
                                     <span id="edit-ass-quiz-badge" class="hidden px-2 py-0.5 rounded-full text-[10px] font-extrabold bg-indigo-100 text-indigo-800">0 Soal</span>
                                     <a id="btn-test-ass-link" href="#" target="_blank" class="hidden px-2.5 py-1 rounded-lg bg-slate-200 dark:bg-slate-700 text-xs font-bold">Buka Link ↗</a>
                                 </div>
@@ -522,6 +542,7 @@
                                 <button type="button" onclick="applySelectedGroupPreset()" class="px-2.5 py-1 rounded-lg bg-indigo-600 text-white font-bold">Terapkan Preset</button>
                                 <button type="button" onclick="openGroupManagerModal()" class="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 font-bold">⚙️ Atur Kelompok</button>
                                 <button type="button" onclick="saveCurrentTableAsGroupPreset()" class="px-2.5 py-1 rounded-lg bg-white dark:bg-slate-800 border border-indigo-300 dark:border-indigo-700 text-indigo-700 dark:text-indigo-300 font-bold">💾 Simpan Preset</button>
+                                <button type="button" onclick="openCurrentAssessmentTaskChat('group_task')" class="px-2.5 py-1 rounded-lg bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold shadow-sm">💬 Ruang Chat Kelompok</button>
                             </div>
                         </div>
 
@@ -618,13 +639,27 @@
 
                 <!-- ==================== TAB 5: PENGUMUMAN & DISKUSI ==================== -->
                 <div id="gcontent-pengumuman" class="hidden space-y-5">
-                    <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
-                        <h3 class="font-extrabold text-sm text-slate-900 dark:text-white">📢 Buat Pengumuman & Forum Diskusi Kelas</h3>
-                        <form onsubmit="createAnnouncement(event)" class="space-y-3 text-xs">
+                    <div id="ann-form-card" class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
+                        <div class="flex flex-wrap items-center justify-between gap-2">
+                            <h3 id="ann-form-title" class="font-extrabold text-sm text-slate-900 dark:text-white">📢 Buat Pengumuman &amp; Forum Diskusi Kelas</h3>
+                            <button type="button" id="btn-cancel-edit-ann-top" onclick="cancelEditAnnouncement()" class="hidden px-3 py-1.5 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800 text-xs font-extrabold">
+                                ✕ Batal Edit
+                            </button>
+                        </div>
+                        <div id="ann-edit-banner" class="hidden px-3.5 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200">
+                            <span id="ann-edit-banner-text" class="font-bold">✏️ Sedang mengedit pengumuman...</span>
+                        </div>
+                        <form id="form-announcement" onsubmit="createAnnouncement(event)" class="space-y-3 text-xs">
                             <input type="text" id="ann-judul" required placeholder="Judul pengumuman / topik diskusi..." class="w-full border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl p-2.5">
-                            <textarea id="ann-isi" rows="3" required placeholder="Tulis pesan pengumuman atau pertanyaan pemantik diskusi untuk siswa di kelas ini..." class="w-full border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl p-2.5"></textarea>
-                            <div class="flex justify-end">
-                                <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold shadow-sm">📣 Kirim ke Kelas</button>
+                            <div>
+                                <label class="block font-bold text-slate-600 dark:text-slate-300 mb-1">Isi Pengumuman / Topik Diskusi (Bisa Format Teks &amp; Upload File Lampiran)</label>
+                                <div id="ann-isi-editor"></div>
+                            </div>
+                            <div class="flex flex-wrap justify-end gap-2">
+                                <button type="button" id="btn-cancel-edit-ann" onclick="cancelEditAnnouncement()" class="hidden px-4 py-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold">
+                                    Batal
+                                </button>
+                                <button type="submit" id="btn-submit-announcement" class="px-5 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold shadow-sm">📣 Kirim ke Kelas</button>
                             </div>
                         </form>
                     </div>
@@ -869,6 +904,25 @@
                         </div>
                         <button type="submit" class="px-5 py-2.5 rounded-xl bg-blue-600 text-white font-extrabold">💾 Simpan Pengaturan</button>
                     </form>
+
+                    <!-- KARTU 4: KEAMANAN AUTENTIKASI & SKRIP UPGRADE DATABASE SUPABASE -->
+                    <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3 text-xs">
+                        <div class="flex flex-wrap items-start justify-between gap-3">
+                            <div class="space-y-1">
+                                <h3 class="font-extrabold text-sm text-slate-900 dark:text-white">🛡️ Keamanan Login & Skrip Database LMS</h3>
+                                <p id="lms-security-rpc-desc" class="text-xs text-slate-500 dark:text-slate-400">Aktifkan verifikasi password terenkripsi (bcrypt) di Supabase dan pastikan kolom Kuis Online (PG, Isian Singkat, Esai) tersedia.</p>
+                            </div>
+                            <div id="lms-security-rpc-badge"></div>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-2 pt-1">
+                            <button type="button" onclick="copyLmsUpgradeSql()" class="px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-700 text-white font-extrabold text-xs inline-flex items-center gap-1.5 shadow-xs">
+                                <i class="fa-regular fa-copy"></i> Salin Skrip SQL Upgrade
+                            </button>
+                            <button type="button" onclick="window.lmsAuthRpcAvailable = null; updateLmsSecurityCardUI();" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs">
+                                🔄 Cek Ulang Status
+                            </button>
+                        </div>
+                    </div>
                 </div>
 
             </main>
@@ -1375,41 +1429,79 @@
         </div>
     </div>
 
-    <!-- ==================== MODAL PENYUSUN KUIS ONLINE GURU ==================== -->
+    <!-- ==================== MODAL PENYUSUN KUIS ONLINE GURU (PG, ISIAN & ESAI) ==================== -->
     <div id="modal-quiz-builder" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-3 sm:p-4">
-        <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-3xl w-full max-h-[92vh] flex flex-col border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-4xl w-full max-h-[92vh] flex flex-col border border-slate-200 dark:border-slate-800 overflow-hidden">
             <div class="p-4 sm:p-5 border-b dark:border-slate-800 flex items-center justify-between gap-3">
                 <div class="min-w-0">
-                    <h3 class="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white">🧩 Penyusun Kuis Online (PG & Isian Singkat)</h3>
+                    <h3 class="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white">🧩 Penyusun Kuis Online (PG, Isian Singkat &amp; Esai)</h3>
                     <p id="qb-subtitle" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">-</p>
                 </div>
                 <button type="button" onclick="closeQuizBuilderModal()" class="text-slate-400 hover:text-slate-600 text-lg px-2">✕</button>
             </div>
 
             <div class="p-4 sm:p-5 overflow-y-auto space-y-4 flex-1 text-xs">
-                <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 p-3.5 rounded-xl bg-indigo-50/60 dark:bg-indigo-950/40 border border-indigo-200 dark:border-indigo-800 items-center">
-                    <div>
-                        <label class="block font-bold text-slate-700 dark:text-slate-200 mb-1">Durasi Kuis (Menit, 0 = Bebas)</label>
-                        <input type="number" id="qb-duration" min="0" max="300" value="20" class="w-full border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg p-2 font-bold">
+                <!-- Banner Aktivasi SQL 1-Klik jika kolom quiz_data belum ada -->
+                <div id="qb-sql-banner" class="hidden p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-300 dark:border-amber-800 flex flex-wrap items-center justify-between gap-3">
+                    <div class="space-y-0.5 text-amber-900 dark:text-amber-200">
+                        <b class="block">⚠️ Kolom database Kuis Online belum aktif di Supabase</b>
+                        <span class="text-[11px]">Salin skrip SQL upgrade lalu tempel dan klik <b>Run</b> di Supabase SQL Editor (hanya sekali).</span>
                     </div>
-                    <label class="flex items-center gap-2 cursor-pointer font-bold text-slate-700 dark:text-slate-200 pt-3 sm:pt-4">
+                    <button type="button" onclick="copyLmsUpgradeSql()" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-[11px] shrink-0">📋 Salin Skrip SQL</button>
+                </div>
+
+                <!-- Pengaturan Kuis -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 p-3.5 rounded-xl bg-indigo-50/50 dark:bg-indigo-950/30 border border-indigo-200/80 dark:border-indigo-900 items-center">
+                    <div>
+                        <label class="block font-bold text-slate-700 dark:text-slate-200 mb-1">Durasi (Menit, 0 = Bebas)</label>
+                        <input type="number" id="qb-duration" min="0" max="300" value="30" class="w-full border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-lg px-2.5 py-1.5 font-bold tabular-nums">
+                    </div>
+                    <label class="flex items-center gap-2 cursor-pointer font-bold text-slate-700 dark:text-slate-200 pt-1 sm:pt-4">
                         <input type="checkbox" id="qb-shuffle" class="w-4 h-4 accent-indigo-600">
                         🔀 Acak Urutan Soal
                     </label>
                     <label class="flex items-center gap-2 cursor-pointer font-bold text-slate-700 dark:text-slate-200 pt-1 sm:pt-4">
-                        <input type="checkbox" id="qb-show-review" checked class="w-4 h-4 accent-indigo-600">
-                        👁️ Tampilkan Pembahasan Siswa
+                        <input type="checkbox" id="qb-shuffle-options" class="w-4 h-4 accent-indigo-600">
+                        🎲 Acak Opsi PG
                     </label>
+                    <label class="flex items-center gap-2 cursor-pointer font-bold text-slate-700 dark:text-slate-200 pt-1 sm:pt-4">
+                        <input type="checkbox" id="qb-show-review" checked class="w-4 h-4 accent-indigo-600">
+                        👁️ Tampilkan Pembahasan
+                    </label>
+                </div>
+
+                <!-- Ringkasan Live Soal & Bobot -->
+                <div id="qb-summary-bar"></div>
+
+                <!-- Panel Impor Cepat Massal (Collapsible) -->
+                <div id="qb-bulk-import-panel" class="hidden p-4 rounded-2xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700 space-y-2.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <b class="text-slate-900 dark:text-white">⚡ Impor Cepat Massal (Tempel Soal dari Word/Docs)</b>
+                        <button type="button" onclick="toggleQuizBulkImportPanel()" class="text-slate-400 hover:text-slate-600 text-xs font-bold">Tutup</button>
+                    </div>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">
+                        Pisahkan antar soal dengan <b>1 baris kosong</b>. Gunakan format <code>A. ... B. ... Kunci: B</code> untuk PG, <code>[ISIAN]</code> + <code>Kunci: jawaban1, jawaban2</code> untuk Isian, atau <code>[ESAI]</code> + <code>Rubrik: ...</code> untuk Esai.
+                    </p>
+                    <textarea id="qb-bulk-import-text" rows="6" placeholder="1. Ibukota Indonesia adalah...&#10;A. Bandung&#10;B. Jakarta&#10;C. Surabaya&#10;D. Medan&#10;Kunci: B&#10;&#10;2. [ESAI] Jelaskan perbedaan algoritma dan pemrograman!&#10;Rubrik: Menjelaskan definisi keduanya dan memberi contoh." class="w-full border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-900 rounded-xl p-3 font-mono text-[11px] outline-none focus:ring-2 focus:ring-indigo-500"></textarea>
+                    <div class="flex justify-end gap-2">
+                        <button type="button" onclick="parseAndApplyBulkQuizImport()" class="px-4 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white font-extrabold text-xs">⚡ Impor ke Daftar Soal</button>
+                    </div>
                 </div>
 
                 <div id="qb-questions-list" class="space-y-3"></div>
 
                 <div class="flex flex-wrap items-center gap-2 pt-1">
                     <button type="button" onclick="addQuizQuestion('pg')" class="px-3.5 py-2 rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 text-blue-700 dark:text-blue-300 border border-blue-200 dark:border-blue-800 font-extrabold">
-                        ➕ Tambah Pilihan Ganda (PG)
+                        ➕ Pilihan Ganda (PG)
                     </button>
                     <button type="button" onclick="addQuizQuestion('short')" class="px-3.5 py-2 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 hover:bg-emerald-100 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 font-extrabold">
-                        ➕ Tambah Isian Singkat
+                        ➕ Isian Singkat
+                    </button>
+                    <button type="button" onclick="addQuizQuestion('essay')" class="px-3.5 py-2 rounded-xl bg-purple-50 dark:bg-purple-950/60 hover:bg-purple-100 text-purple-700 dark:text-purple-300 border border-purple-200 dark:border-purple-800 font-extrabold">
+                        ➕ Esai / Uraian
+                    </button>
+                    <button type="button" onclick="toggleQuizBulkImportPanel()" class="px-3.5 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 border border-slate-200 dark:border-slate-700 font-extrabold ml-auto">
+                        ⚡ Impor Cepat Massal
                     </button>
                 </div>
             </div>
@@ -1428,17 +1520,24 @@
         </div>
     </div>
 
-    <!-- ==================== MODAL DETAIL JAWABAN KUIS SISWA (GURU) ==================== -->
+    <!-- ==================== MODAL DETAIL & KOREKSI ESAI KUIS SISWA (GURU) ==================== -->
     <div id="modal-quiz-student-detail" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-50 p-4">
-        <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-2xl w-full max-h-[88vh] flex flex-col border border-slate-200 dark:border-slate-800 overflow-hidden">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-3xl w-full max-h-[90vh] flex flex-col border border-slate-200 dark:border-slate-800 overflow-hidden">
             <div class="p-4 border-b dark:border-slate-800 flex items-center justify-between gap-2">
-                <div>
-                    <h3 class="font-extrabold text-sm text-slate-900 dark:text-white">📋 Rincian Jawaban Kuis Siswa</h3>
-                    <p id="qsd-subtitle" class="text-[11px] text-slate-500 dark:text-slate-400">-</p>
+                <div class="min-w-0">
+                    <h3 class="font-extrabold text-sm text-slate-900 dark:text-white">📋 Rincian &amp; Koreksi Jawaban Kuis Siswa</h3>
+                    <p id="qsd-subtitle" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">-</p>
                 </div>
                 <button type="button" onclick="document.getElementById('modal-quiz-student-detail').classList.add('hidden')" class="text-slate-400 hover:text-slate-600 text-lg px-2">✕</button>
             </div>
-            <div id="qsd-body" class="p-4 overflow-y-auto space-y-2.5 text-xs flex-1"></div>
+            <div id="qsd-body" class="p-4 overflow-y-auto space-y-3 text-xs flex-1"></div>
+            <div id="qsd-footer" class="hidden p-4 border-t dark:border-slate-800 bg-slate-50 dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2">
+                <span class="text-[11px] text-slate-500 dark:text-slate-400">Skor akhir (0–100) dihitung otomatis dari gabungan PG, Isian &amp; Esai.</span>
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="document.getElementById('modal-quiz-student-detail').classList.add('hidden')" class="px-3.5 py-2 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 font-bold text-xs">Tutup</button>
+                    <button type="button" id="btn-save-essay-grades" onclick="saveStudentQuizEssayGrades()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold text-xs shadow-sm">💾 Simpan Koreksi Esai</button>
+                </div>
+            </div>
         </div>
     </div>
 
@@ -1463,8 +1562,16 @@
         </div>
     </div>
 
-    <script src="config.js?v=9.0"></script>
-    <script src="app-guru.js?v=10.0"></script>
-    <script src="/pwa.js?v=1.0"></script>
+    <script defer src="config.js?v=9.0"></script>
+    <script defer src="js/auth-session.js?v=1.0"></script>
+    <script defer src="js/rich-editor.js?v=10.2"></script>
+    <script defer src="js/task-chat.js?v=10.5"></script>
+    <script defer src="js/guru-core.js?v=10.6"></script>
+    <script defer src="js/guru-dashboard-pdf.js?v=10.1"></script>
+    <script defer src="js/guru-kelas-penilaian.js?v=10.4"></script>
+    <script defer src="js/guru-quiz.js?v=1.0"></script>
+    <script defer src="js/guru-wali.js?v=10.2"></script>
+    <script defer src="js/guru-integrations-chat.js?v=10.2"></script>
+    <script defer src="/pwa.js?v=1.0"></script>
 </body>
 </html>

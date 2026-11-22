@@ -1,0 +1,25 @@
+@import "tailwindcss";
+
+@source "../index.html";
+@source "../siswa.html";
+@source "../privacy.html";
+@source "../app-siswa.js";
+@source "../js";
+@source "../public/pwa.js";
+
+@custom-variant dark (&:where(.dark, .dark *));
+
+@theme {
+  --color-slate-850: #172033;
+  --color-slate-950: #0b1120;
+}
+
+@layer base {
+  *,
+  ::after,
+  ::before,
+  ::backdrop,
+  ::file-selector-button {
+    border-color: var(--color-slate-200, currentColor);
+  }
+}
