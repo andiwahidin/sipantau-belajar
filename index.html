@@ -914,11 +914,11 @@
                             </div>
                             <div id="lms-security-rpc-badge"></div>
                         </div>
-                        <div class="flex flex-wrap items-center gap-2 pt-1">
+                        <div id="lms-security-rpc-actions" class="hidden flex flex-wrap items-center gap-2 pt-1">
                             <button type="button" onclick="copyLmsUpgradeSql()" class="px-3.5 py-2 rounded-xl bg-slate-900 dark:bg-blue-600 hover:bg-slate-800 dark:hover:bg-blue-700 text-white font-extrabold text-xs inline-flex items-center gap-1.5 shadow-xs">
                                 <i class="fa-regular fa-copy"></i> Salin Skrip SQL Upgrade
                             </button>
-                            <button type="button" onclick="window.lmsAuthRpcAvailable = null; updateLmsSecurityCardUI();" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs">
+                            <button type="button" onclick="window.lmsAuthRpcAvailable = null; updateLmsSecurityCardUI(true);" class="px-3 py-2 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 font-bold text-xs">
                                 🔄 Cek Ulang Status
                             </button>
                         </div>
@@ -1563,7 +1563,7 @@
     </div>
 
     <script defer src="config.js?v=9.0"></script>
-    <script defer src="js/auth-session.js?v=1.0"></script>
+    <script defer src="js/auth-session.js?v=1.1"></script>
     <script defer src="js/rich-editor.js?v=10.2"></script>
     <script defer src="js/task-chat.js?v=10.5"></script>
     <script defer src="js/guru-core.js?v=10.6"></script>

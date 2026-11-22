@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v21';
+const CACHE_VERSION = 'v22';
 const SHELL_CACHE = `pantaubelajar-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `pantaubelajar-runtime-${CACHE_VERSION}`;
 
@@ -13,7 +13,7 @@ const APP_SHELL_ASSETS = [
   '/style.css?v=10.0',
   '/config.js',
   '/config.js?v=9.0',
-  '/js/auth-session.js?v=1.0',
+  '/js/auth-session.js?v=1.1',
   '/js/rich-editor.js?v=10.2',
   '/js/task-chat.js?v=10.5',
   '/js/guru-core.js?v=10.6',

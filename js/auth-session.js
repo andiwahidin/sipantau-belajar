@@ -403,21 +403,31 @@ function copyLmsUpgradeSql() {
     }
 }
 
-async function updateLmsSecurityCardUI() {
+async function updateLmsSecurityCardUI(showFeedback = false) {
     const badgeEl = document.getElementById('lms-security-rpc-badge');
     const descEl = document.getElementById('lms-security-rpc-desc');
+    const actionsEl = document.getElementById('lms-security-rpc-actions');
     if (!badgeEl) return;
 
     const active = await checkLmsAuthRpcStatus();
     if (active) {
-        badgeEl.innerHTML = `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[11px] font-bold"><i class="fa-solid fa-shield-check"></i> Enkripsi Aktif</span>`;
+        badgeEl.innerHTML = `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-[11px] font-bold"><i class="fa-solid fa-shield-halved"></i> Enkripsi Aktif</span>`;
         if (descEl) {
-            descEl.innerText = 'Verifikasi login terenkripsi (bcrypt) dan kolom Kuis Online (PG/Isian/Esai) sudah aktif di database Supabase Anda.';
+            descEl.innerText = 'Verifikasi login terenkripsi (bcrypt) dan kolom Kuis Online (PG, Isian Singkat & Esai) sudah aktif di database Supabase Anda.';
+        }
+        if (actionsEl) actionsEl.classList.add('hidden');
+        document.getElementById('qb-sql-banner')?.classList.add('hidden');
+        if (showFeedback && typeof showToast === 'function') {
+            showToast('✅ Keamanan login & kolom Kuis Online sudah aktif!');
         }
     } else {
         badgeEl.innerHTML = `<span class="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-amber-50 dark:bg-amber-950/60 text-amber-700 dark:text-amber-300 border border-amber-200 dark:border-amber-800 text-[11px] font-bold"><i class="fa-solid fa-triangle-exclamation"></i> Perlu Aktivasi SQL</span>`;
         if (descEl) {
             descEl.innerText = 'Klik "Salin Skrip SQL Upgrade" lalu jalankan sekali di Supabase SQL Editor untuk mengaktifkan enkripsi password otomatis dan fitur penuh Kuis Online.';
+        }
+        if (actionsEl) actionsEl.classList.remove('hidden');
+        if (showFeedback && typeof showToast === 'function') {
+            showToast('⚠️ Skrip SQL belum terdeteksi aktif di Supabase. Pastikan sudah klik Run di SQL Editor.', 'info');
         }
     }
 }
