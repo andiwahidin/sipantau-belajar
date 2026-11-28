@@ -1366,7 +1366,8 @@ function setScoresTableFilter(mode, silent = false) {
     }
 }
 
-function applyScoresTableFilter() {
+function applyScoresTableFilter(options = {}) {
+    const { keepVisibleRows = false } = options;
     const tbody = document.getElementById('scores-tbody');
     const bar = document.getElementById('scores-quick-filter-bar');
     if (!tbody) return;
@@ -1401,6 +1402,12 @@ function applyScoresTableFilter() {
         if (activeScoresTableFilter === 'need_grade') show = isNeedGrade;
         else if (activeScoresTableFilter === 'pending') show = isPending;
         else if (activeScoresTableFilter === 'not_submitted') show = isNotSubmitted;
+
+        // Saat guru sedang mengetik nilai atau mengubah status di tab filter aktif,
+        // jangan langsung menyembunyikan baris yang sedang tampil agar input tidak terputus di tengah jalan.
+        if (keepVisibleRows && !tr.classList.contains('hidden')) {
+            show = true;
+        }
 
         tr.classList.toggle('hidden', !show);
         if (show) visibleCount++;
@@ -1707,7 +1714,7 @@ function loadAssessmentScores() {
     applyScoresTableFilter();
 }
 
-function recalcActiveAssessmentLiveStats() {
+function recalcActiveAssessmentLiveStats(options = {}) {
     const assId = Number(document.getElementById('active-assessment')?.value);
     const ass = assessmentsCache.find(a => Number(a.id) === assId);
     if (!ass) return;
@@ -1767,7 +1774,7 @@ function recalcActiveAssessmentLiveStats() {
             avgMetaEl.innerText = `Draft · dari ${gradedCount}/${tot} siswa dinilai`;
         }
     }
-    applyScoresTableFilter();
+    applyScoresTableFilter({ keepVisibleRows: Boolean(options.keepVisibleRows) });
 }
 
 function collectScoresRowsSnapshot() {
@@ -1870,7 +1877,7 @@ function restoreScoresDraft() {
         if (kelInp) kelInp.value = d.kelompok ?? '';
     });
 
-    recalcActiveAssessmentLiveStats();
+    recalcActiveAssessmentLiveStats({ keepVisibleRows: true });
     hasUnsavedScoresDraft = true;
     const banner = document.getElementById('scores-draft-restore-banner');
     if (banner) banner.classList.add('hidden');
@@ -1889,7 +1896,7 @@ function discardScoresDraft() {
 
 function onScoreValueInput(inp, stuId) {
     syncGroupRowChange(stuId);
-    recalcActiveAssessmentLiveStats();
+    recalcActiveAssessmentLiveStats({ keepVisibleRows: true });
     scheduleScoresDraftBackup();
 }
 
@@ -1931,7 +1938,7 @@ function applyScoreStatusSelectStyle(sel) {
 function onScoreStatusChange(sel, stuId) {
     applyScoreStatusSelectStyle(sel);
     syncGroupRowChange(stuId);
-    recalcActiveAssessmentLiveStats();
+    recalcActiveAssessmentLiveStats({ keepVisibleRows: true });
     scheduleScoresDraftBackup();
 }
 
@@ -1954,7 +1961,8 @@ function syncGroupRowChange(changedStuId) {
     const nilai = sourceTr.querySelector('.sc-nilai')?.value ?? '';
     const catatan = sourceTr.querySelector('.sc-catatan')?.value ?? '';
 
-    document.querySelectorAll('#scores-tbody tr').forEach(tr => {
+    document.querySelectorAll('#scores-tbody tr[data-score-stu]').forEach(tr => {
+        if (Number(tr.dataset.scoreStu) === Number(changedStuId)) return;
         const g = tr.querySelector('.sc-kelompok')?.value.trim();
         if (g && g.toLowerCase() === grpName.toLowerCase()) {
             const stSel = tr.querySelector('.sc-status');
