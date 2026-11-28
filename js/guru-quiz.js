@@ -653,6 +653,7 @@ async function saveStudentQuizEssayGrades() {
     if (btn) btn.disabled = true;
 
     try {
+        window._lastTeacherScoreSaveAt = Date.now();
         const { error } = await db.from('scores')
             .update({
                 nilai: finalScore,
@@ -666,6 +667,7 @@ async function saveStudentQuizEssayGrades() {
         showToast(`✅ Koreksi esai tersimpan! Skor akhir siswa: ${finalScore}`);
         document.getElementById('modal-quiz-student-detail').classList.add('hidden');
         await loadWorkspaceData();
+        if (typeof syncActiveClassScoresToTeacherInbox === 'function') syncActiveClassScoresToTeacherInbox();
         document.getElementById('active-assessment').value = assId;
         loadAssessmentScores();
     } catch (err) {

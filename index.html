@@ -19,7 +19,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" />
-    <link rel="stylesheet" href="tailwind.css?v=1.6">
+    <link rel="stylesheet" href="tailwind.css?v=1.7">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="style.css?v=10.1">
     <script>
@@ -218,7 +218,7 @@
 
                 <div class="flex items-center gap-1.5 sm:gap-2 justify-end min-w-0 shrink">
                     <!-- PEMILIH PERIODE AKADEMIK OTOMATIS -->
-                    <div class="flex items-center gap-1 sm:gap-1.5 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/80 px-2 sm:px-2.5 py-1.5 rounded-xl min-w-0 max-w-[138px] sm:max-w-[200px] shrink">
+                    <div class="flex items-center gap-1 sm:gap-1.5 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/80 px-2 sm:px-2.5 py-1.5 rounded-xl min-w-0 max-w-[116px] sm:max-w-[190px] shrink">
                         <span class="text-xs leading-none shrink-0">🗓️</span>
                         <span class="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hidden xl:inline shrink-0">Periode:</span>
                         <select id="guru-active-period" onchange="onGuruPeriodChange()" class="bg-transparent text-[11px] sm:text-xs font-extrabold text-indigo-900 dark:text-indigo-200 outline-none cursor-pointer border-0 p-0 min-w-0 w-full truncate">
@@ -226,12 +226,56 @@
                         </select>
                     </div>
 
-                    <button type="button" onclick="openGuruTaskChatHub()" class="relative w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800 flex items-center justify-center text-xs sm:text-sm shrink-0 transition" title="Chat Tugas & Grup Kelompok" aria-label="Chat Tugas">
+                    <!-- LONCENG PUSAT NOTIFIKASI PENGUMPULAN & PENILAIAN -->
+                    <div id="topbar-notif-wrap" class="relative shrink-0">
+                        <button type="button" id="btn-topbar-notif" onclick="toggleTeacherNotifPanel(event)" aria-haspopup="dialog" aria-expanded="false" class="relative w-10 h-10 sm:w-9 sm:h-9 rounded-xl bg-amber-50 dark:bg-amber-950/50 hover:bg-amber-100 dark:hover:bg-amber-900/60 text-amber-700 dark:text-amber-300 border border-amber-200/80 dark:border-amber-800/80 flex items-center justify-center text-xs sm:text-sm shrink-0 transition" title="Notifikasi Pengumpulan & Tugas Belum Dinilai" aria-label="Notifikasi Tugas">
+                            <i class="fa-solid fa-bell"></i>
+                            <span id="badge-guru-notif-top" class="hidden absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full text-[9px] font-black bg-rose-600 text-white flex items-center justify-center shadow-sm tabular-nums">0</span>
+                        </button>
+
+                        <!-- PANEL PUSAT NOTIFIKASI TUGAS -->
+                        <div id="teacher-notif-panel" role="dialog" aria-label="Pusat Notifikasi Tugas" class="hidden fixed inset-x-2.5 top-[58px] max-h-[72vh] sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[410px] sm:max-h-[78vh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl z-50 overflow-hidden">
+                            <div class="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
+                                <div class="min-w-0">
+                                    <h3 class="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white leading-tight">Notifikasi Pengumpulan &amp; Nilai</h3>
+                                    <p id="teacher-notif-summary" class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums truncate">Memuat lintas kelas...</p>
+                                </div>
+                                <div class="flex items-center gap-1.5 shrink-0">
+                                    <button type="button" id="btn-browser-notif-toggle" onclick="toggleBrowserNotifPref()" class="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap transition" title="Aktifkan/nonaktifkan notifikasi browser saat tab di latar belakang">
+                                        Notif Browser: Mati
+                                    </button>
+                                    <button type="button" onclick="refreshTeacherSubmissionInbox(true)" class="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center text-xs transition" title="Segarkan daftar notifikasi" aria-label="Segarkan Notifikasi">
+                                        <i class="fa-solid fa-rotate-right"></i>
+                                    </button>
+                                </div>
+                            </div>
+
+                            <div class="px-3.5 py-2.5 border-b border-slate-100 dark:border-slate-800 space-y-2 shrink-0 bg-slate-50/70 dark:bg-slate-950/40">
+                                <div class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/90" role="tablist" aria-label="Filter Notifikasi">
+                                    <button type="button" id="notif-tab-all" onclick="setTeacherNotifFilter('all')" class="px-2 py-1.5 rounded-lg text-[11px] font-extrabold bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs whitespace-nowrap transition tabular-nums">Semua (0)</button>
+                                    <button type="button" id="notif-tab-pending" onclick="setTeacherNotifFilter('pending')" class="px-2 py-1.5 rounded-lg text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap transition tabular-nums">Baru (0)</button>
+                                    <button type="button" id="notif-tab-ungraded" onclick="setTeacherNotifFilter('ungraded')" class="px-2 py-1.5 rounded-lg text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap transition tabular-nums">Belum Nilai (0)</button>
+                                </div>
+                                <select id="notif-class-filter" onchange="setTeacherNotifClassFilter(this.value)" class="hidden w-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 rounded-xl px-2.5 py-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200 outline-none">
+                                    <option value="all">Semua Kelas &amp; Mapel Diampu</option>
+                                </select>
+                            </div>
+
+                            <div id="teacher-notif-list" class="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800"></div>
+
+                            <div class="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 flex items-center justify-between gap-2 text-[11px] shrink-0">
+                                <span id="teacher-notif-updated" class="text-slate-500 dark:text-slate-400 tabular-nums">Sinkron otomatis aktif</span>
+                                <button type="button" onclick="markTeacherNotifSeen()" class="font-extrabold text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap">Tandai sudah dilihat</button>
+                            </div>
+                        </div>
+                    </div>
+
+                    <button type="button" onclick="openGuruTaskChatHub()" class="relative w-10 h-10 sm:w-9 sm:h-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800 flex items-center justify-center text-xs sm:text-sm shrink-0 transition" title="Chat Tugas & Grup Kelompok" aria-label="Chat Tugas">
                         <i class="fa-solid fa-comments"></i>
                         <span id="badge-guru-taskchat-top" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-black bg-rose-500 text-white flex items-center justify-center shadow-sm">0</span>
                     </button>
 
-                    <button type="button" onclick="toggleAppTheme()" class="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold flex items-center justify-center shrink-0 transition" title="Ubah Tema Terang/Gelap" aria-label="Ubah Tema">🌗</button>
+                    <button type="button" onclick="toggleAppTheme()" class="hidden sm:flex w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold items-center justify-center shrink-0 transition" title="Ubah Tema Terang/Gelap" aria-label="Ubah Tema">🌗</button>
 
                     <div id="user-badge" class="hidden items-center gap-1.5 shrink-0 relative">
                         <button type="button" id="btn-topbar-profile" onclick="toggleTopbarProfileMenu(event)" aria-haspopup="menu" aria-expanded="false" class="inline-flex items-center gap-2 p-1 sm:pr-2.5 rounded-full sm:rounded-xl bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-700 transition shrink-0" title="Menu Akun & Pengaturan">
@@ -243,13 +287,17 @@
                             <i class="fa-solid fa-chevron-down text-[10px] text-slate-400 hidden sm:inline"></i>
                         </button>
 
-                        <!-- MENU POPOVER AVATAR (AKSI SEKUNDER: PASSWORD & KELUAR) -->
+                        <!-- MENU POPOVER AVATAR (AKSI SEKUNDER: TEMA MOBILE, PASSWORD & KELUAR) -->
                         <div id="topbar-profile-menu" role="menu" class="hidden absolute right-0 top-full mt-2 w-56 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl py-2 z-50">
                             <div class="px-3.5 py-2 border-b border-slate-100 dark:border-slate-800">
                                 <div id="profile-menu-name" class="text-xs font-extrabold text-slate-900 dark:text-white truncate">Guru</div>
                                 <div id="profile-menu-role" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Guru &amp; Pembimbing</div>
                             </div>
                             <div class="p-1.5 space-y-1">
+                                <button type="button" role="menuitem" onclick="toggleAppTheme(); closeTopbarProfileMenu()" class="sm:hidden w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition text-left">
+                                    <span>🌗</span>
+                                    <span>Ubah Tema Terang / Gelap</span>
+                                </button>
                                 <button type="button" role="menuitem" onclick="openPasswordModal()" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition text-left">
                                     <span>🔑</span>
                                     <span>Ubah Password</span>
@@ -371,6 +419,21 @@
                             <h3 class="font-extrabold text-xs text-slate-800 dark:text-slate-200 mb-3">Ketuntasan Per Kategori (%)</h3>
                             <div class="h-44 relative min-w-0"><canvas id="chartDashTaskBar"></canvas></div>
                         </div>
+                    </div>
+
+                    <!-- ANTREAN TUGAS PERLU DINILAI (LINTAS KELAS / KELAS AKTIF) -->
+                    <div id="dash-grading-queue-card" class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3 min-w-0">
+                        <div class="flex flex-wrap items-center justify-between gap-2.5 border-b border-slate-100 dark:border-slate-800 pb-3">
+                            <div class="min-w-0">
+                                <h3 class="font-extrabold text-sm text-slate-900 dark:text-white">Antrean Tugas Perlu Dinilai</h3>
+                                <p id="dash-queue-subtitle" class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums">Memeriksa pengumpulan siswa...</p>
+                            </div>
+                            <div class="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800 shrink-0" role="group" aria-label="Cakupan Antrean Penilaian">
+                                <button type="button" id="btn-dash-queue-all" onclick="setDashboardGradingQueueScope('all')" class="px-3 py-1.5 rounded-lg text-[11px] font-extrabold bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs whitespace-nowrap transition">Semua Kelas</button>
+                                <button type="button" id="btn-dash-queue-active" onclick="setDashboardGradingQueueScope('active')" class="px-3 py-1.5 rounded-lg text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap transition">Kelas Ini</button>
+                            </div>
+                        </div>
+                        <div id="dash-grading-queue-list" class="divide-y divide-slate-100 dark:divide-slate-800"></div>
                     </div>
 
                     <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3 min-w-0">
@@ -624,7 +687,18 @@
                             <option value="Kelompok 4"></option><option value="Kelompok 5"></option><option value="Kelompok 6"></option>
                         </datalist>
 
-                        <div class="overflow-x-auto">
+                        <!-- FILTER CEPAT DAFTAR SISWA PENILAIAN -->
+                        <div id="scores-quick-filter-bar" class="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                            <div class="inline-flex flex-wrap items-center gap-1 p-1 rounded-xl bg-slate-100 dark:bg-slate-800/90 border border-slate-200/80 dark:border-slate-700/80 max-w-full" role="group" aria-label="Filter Cepat Penilaian Siswa">
+                                <button type="button" id="btn-sf-all" onclick="setScoresTableFilter('all')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs whitespace-nowrap transition tabular-nums">Semua (0)</button>
+                                <button type="button" id="btn-sf-need_grade" onclick="setScoresTableFilter('need_grade')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap transition tabular-nums">Perlu Dinilai (0)</button>
+                                <button type="button" id="btn-sf-pending" onclick="setScoresTableFilter('pending')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap transition tabular-nums">Pending (0)</button>
+                                <button type="button" id="btn-sf-not_submitted" onclick="setScoresTableFilter('not_submitted')" class="px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap transition tabular-nums">Belum Kumpul (0)</button>
+                            </div>
+                            <span id="scores-filter-caption" class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums"></span>
+                        </div>
+
+                        <div class="overflow-x-auto w-full max-w-full">
                             <table class="w-full text-xs text-left table-sticky-col-2">
                                 <thead class="bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 border-b dark:border-slate-800"></thead>
                                 <tbody id="scores-tbody" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
@@ -1662,14 +1736,14 @@
         </div>
     </div>
 
-    <script defer src="config.js?v=9.0"></script>
+    <script defer src="config.js?v=9.1"></script>
     <script defer src="js/auth-session.js?v=1.2"></script>
     <script defer src="js/rich-editor.js?v=10.2"></script>
     <script defer src="js/task-chat.js?v=10.5"></script>
-    <script defer src="js/guru-core.js?v=10.7"></script>
-    <script defer src="js/guru-dashboard-pdf.js?v=10.2"></script>
-    <script defer src="js/guru-kelas-penilaian.js?v=10.6"></script>
-    <script defer src="js/guru-quiz.js?v=1.0"></script>
+    <script defer src="js/guru-core.js?v=10.8"></script>
+    <script defer src="js/guru-dashboard-pdf.js?v=10.3"></script>
+    <script defer src="js/guru-kelas-penilaian.js?v=10.7"></script>
+    <script defer src="js/guru-quiz.js?v=1.1"></script>
     <script defer src="js/guru-wali.js?v=10.5"></script>
     <script defer src="js/guru-integrations-chat.js?v=10.6"></script>
     <script defer src="/pwa.js?v=1.0"></script>

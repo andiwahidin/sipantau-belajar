@@ -176,8 +176,110 @@ function renderDashboard() {
     document.getElementById('dash-stat-avg').innerText = gradedStudentCount > 0 ? (sumFinal / gradedStudentCount).toFixed(1) : '0.0';
     document.getElementById('dash-stat-attention').innerText = `${attentionCount} Siswa`;
 
+    renderDashboardGradingQueue();
     renderDashboardDeadlines();
     renderDashboardCharts(totH, totS, totI, totA);
+}
+
+function setDashboardGradingQueueScope(scope) {
+    dashGradingQueueScope = scope === 'active' ? 'active' : 'all';
+    renderDashboardGradingQueue();
+}
+
+function renderDashboardGradingQueue() {
+    const listEl = document.getElementById('dash-grading-queue-list');
+    const subEl = document.getElementById('dash-queue-subtitle');
+    const btnAll = document.getElementById('btn-dash-queue-all');
+    const btnAct = document.getElementById('btn-dash-queue-active');
+    if (!listEl) return;
+
+    const isAll = (typeof dashGradingQueueScope === 'undefined' ? 'all' : dashGradingQueueScope) === 'all';
+    const activeCls = 'px-3 py-1.5 rounded-lg text-[11px] font-extrabold bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs whitespace-nowrap transition';
+    const idleCls = 'px-3 py-1.5 rounded-lg text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap transition';
+    if (btnAll) btnAll.className = isAll ? activeCls : idleCls;
+    if (btnAct) btnAct.className = !isAll ? activeCls : idleCls;
+
+    const activeAmp = typeof getActiveAmpuan === 'function' ? getActiveAmpuan() : null;
+    const allGroups = typeof teacherInboxCache !== 'undefined' && teacherInboxCache.byAssessment
+        ? [...teacherInboxCache.byAssessment.values()]
+        : [];
+
+    const scopedGroups = isAll
+        ? allGroups
+        : allGroups.filter(g => Number(g.classId) === Number(activeClassId) && (!activeAmp?.mapel || g.mapel === activeAmp.mapel));
+
+    scopedGroups.sort((a, b) => {
+        if (b.pendingCount !== a.pendingCount) return b.pendingCount - a.pendingCount;
+        if (b.totalActionable !== a.totalActionable) return b.totalActionable - a.totalActionable;
+        return b.latestSortKey - a.latestSortKey;
+    });
+
+    const totalWaiting = scopedGroups.reduce((acc, g) => acc + g.totalActionable, 0);
+    const totalPending = scopedGroups.reduce((acc, g) => acc + g.pendingCount, 0);
+
+    if (subEl) {
+        if (typeof teacherInboxCache !== 'undefined' && teacherInboxCache.isLoading && !teacherInboxCache.loadedAt) {
+            subEl.innerText = 'Memeriksa pengumpulan lintas kelas...';
+        } else if (scopedGroups.length === 0) {
+            subEl.innerText = isAll
+                ? 'Semua tugas terkumpul di seluruh kelas sudah dinilai'
+                : 'Semua tugas terkumpul di kelas ini sudah dinilai';
+        } else {
+            const parts = [`${scopedGroups.length} tugas`, `${totalWaiting} siswa perlu ditindaklanjuti`];
+            if (totalPending > 0) parts.push(`${totalPending} baru dikumpulkan`);
+            subEl.innerText = parts.join(' · ');
+        }
+    }
+
+    if (scopedGroups.length === 0) {
+        listEl.innerHTML = `
+            <div class="py-5 text-center space-y-1">
+                <p class="text-xs font-extrabold text-emerald-700 dark:text-emerald-400">Semua tugas yang terkumpul sudah dinilai</p>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400">Pengumpulan baru dari siswa akan langsung muncul otomatis di sini dan di ikon lonceng atas.</p>
+            </div>
+        `;
+        return;
+    }
+
+    listEl.innerHTML = scopedGroups.slice(0, 8).map(g => {
+        const statusParts = [];
+        if (g.pendingCount > 0) statusParts.push(`<span class="text-amber-700 dark:text-amber-300 font-extrabold">${g.pendingCount} baru kumpul</span>`);
+        if (g.essayReviewCount > 0) statusParts.push(`<span class="text-indigo-700 dark:text-indigo-300 font-extrabold">${g.essayReviewCount} esai kuis</span>`);
+        if (g.ungradedCount > 0) statusParts.push(`<span class="text-blue-700 dark:text-blue-300 font-extrabold">${g.ungradedCount} belum dinilai</span>`);
+
+        const mapelEsc = encodeURIComponent(g.mapel || '');
+        const modeLabel = g.gradingStatus === 'final' ? 'Final' : 'Draft';
+        return `
+            <button type="button" onclick="openSubmissionNotificationTarget(${g.classId}, decodeURIComponent('${mapelEsc}'), ${g.assessmentId}, null)" class="w-full text-left py-3 first:pt-1 last:pb-1 hover:bg-slate-50/80 dark:hover:bg-slate-800/40 rounded-xl px-2 -mx-2 transition flex flex-col sm:flex-row sm:items-center justify-between gap-2 min-w-0">
+                <div class="min-w-0 space-y-0.5">
+                    <div class="text-xs sm:text-[13px] font-extrabold text-slate-900 dark:text-white truncate">${escapeHtmlSafe(g.assessmentTitle)}</div>
+                    <div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        <span>${escapeHtmlSafe(g.className)}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>${escapeHtmlSafe(g.mapel)}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>${getKategoriLabel(g.kategori)}</span>
+                        <span aria-hidden="true">·</span>
+                        <span>${modeLabel}</span>
+                    </div>
+                </div>
+                <div class="flex items-center justify-between sm:justify-end gap-3 shrink-0 text-[11px] tabular-nums">
+                    <div class="flex flex-wrap items-center gap-1.5">${statusParts.join('<span class="text-slate-300 dark:text-slate-600" aria-hidden="true">·</span>')}</div>
+                    <span class="text-xs font-extrabold text-blue-600 dark:text-blue-400 whitespace-nowrap">Nilai →</span>
+                </div>
+            </button>
+        `;
+    }).join('');
+
+    if (scopedGroups.length > 8) {
+        listEl.innerHTML += `
+            <div class="pt-2.5 text-center">
+                <button type="button" onclick="toggleTeacherNotifPanel(event)" class="text-xs font-extrabold text-blue-600 dark:text-blue-400 hover:underline">
+                    Lihat semua ${scopedGroups.length} tugas di Pusat Notifikasi →
+                </button>
+            </div>
+        `;
+    }
 }
 
 function renderDashboardDeadlines() {

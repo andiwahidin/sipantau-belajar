@@ -1315,6 +1315,128 @@ function dismissGradingStatusSqlBanner() {
     if (sqlBanner) sqlBanner.classList.add('hidden');
 }
 
+let activeScoresTableFilter = 'all';
+
+function getAssessmentActionableSummary(assId) {
+    let pending = 0, ungraded = 0, essay = 0;
+    scoresCache.forEach(sc => {
+        if (Number(sc.assessment_id) !== Number(assId)) return;
+        const meta = typeof classifySubmissionActionable === 'function' ? classifySubmissionActionable(sc) : null;
+        if (!meta) return;
+        if (meta.kind === 'pending') pending++;
+        else if (meta.kind === 'essay_review') essay++;
+        else ungraded++;
+    });
+    return { pending, ungraded, essay, total: pending + ungraded + essay };
+}
+
+function buildAssessmentOptionLabel(a) {
+    const qd = parseQuizDataSafe(a.quiz_data);
+    const hasQuiz = qd && Array.isArray(qd.questions) && qd.questions.length > 0;
+    const stTag = isAssessmentFinal(a) ? 'Final' : 'Draft';
+    const cnt = getAssessmentActionableSummary(a.id);
+    let suffix = '';
+    if (cnt.total > 0) {
+        if (cnt.pending > 0 && (cnt.ungraded + cnt.essay) > 0) {
+            suffix = ` — ${cnt.pending} baru, ${cnt.ungraded + cnt.essay} belum nilai`;
+        } else if (cnt.pending > 0) {
+            suffix = ` — ${cnt.pending} baru kumpul`;
+        } else {
+            suffix = ` — ${cnt.total} belum nilai`;
+        }
+    }
+    return `[${stTag}] ${hasQuiz ? '🧩 ' : ''}${a.judul} (${getKategoriLabel(a.kategori)})${suffix}`;
+}
+
+function updateAssessmentDropdownOptionLabels() {
+    const sel = document.getElementById('active-assessment');
+    if (!sel || !assessmentsCache.length) return;
+    [...sel.options].forEach(opt => {
+        const ass = assessmentsCache.find(a => String(a.id) === String(opt.value));
+        if (ass) opt.textContent = buildAssessmentOptionLabel(ass);
+    });
+}
+
+function setScoresTableFilter(mode, silent = false) {
+    activeScoresTableFilter = mode || 'all';
+    applyScoresTableFilter();
+    if (!silent) {
+        const tbody = document.getElementById('scores-tbody');
+        if (tbody) tbody.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+    }
+}
+
+function applyScoresTableFilter() {
+    const tbody = document.getElementById('scores-tbody');
+    const bar = document.getElementById('scores-quick-filter-bar');
+    if (!tbody) return;
+
+    const rows = [...tbody.querySelectorAll('tr[data-score-stu]')];
+    const existingEmpty = document.getElementById('scores-filter-empty-row');
+    if (existingEmpty) existingEmpty.remove();
+
+    if (!rows.length) {
+        if (bar) bar.classList.add('hidden');
+        return;
+    }
+    if (bar) bar.classList.remove('hidden');
+
+    let cntAll = rows.length, cntNeedGrade = 0, cntPending = 0, cntNotSubmitted = 0;
+    let visibleCount = 0;
+
+    rows.forEach(tr => {
+        const stVal = tr.querySelector('.sc-status')?.value || 'none';
+        const rawNil = String(tr.querySelector('.sc-nilai')?.value ?? '').trim();
+        const pendingEssay = Number(tr.dataset.pendingEssay || 0);
+
+        const isPending = stVal === 'pending';
+        const isNeedGrade = isPending || (stVal === 'approved' && rawNil === '') || pendingEssay > 0;
+        const isNotSubmitted = stVal === 'none' || stVal === 'rejected';
+
+        if (isNeedGrade) cntNeedGrade++;
+        if (isPending) cntPending++;
+        if (isNotSubmitted) cntNotSubmitted++;
+
+        let show = true;
+        if (activeScoresTableFilter === 'need_grade') show = isNeedGrade;
+        else if (activeScoresTableFilter === 'pending') show = isPending;
+        else if (activeScoresTableFilter === 'not_submitted') show = isNotSubmitted;
+
+        tr.classList.toggle('hidden', !show);
+        if (show) visibleCount++;
+    });
+
+    const buttonsMeta = [
+        { id: 'all', label: `Semua (${cntAll})` },
+        { id: 'need_grade', label: `Perlu Dinilai (${cntNeedGrade})` },
+        { id: 'pending', label: `Pending (${cntPending})` },
+        { id: 'not_submitted', label: `Belum Kumpul (${cntNotSubmitted})` }
+    ];
+    buttonsMeta.forEach(b => {
+        const btn = document.getElementById(`btn-sf-${b.id}`);
+        if (!btn) return;
+        btn.innerText = b.label;
+        const isActive = activeScoresTableFilter === b.id;
+        btn.className = isActive
+            ? 'px-2.5 py-1.5 rounded-lg text-[11px] font-extrabold bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs whitespace-nowrap transition tabular-nums'
+            : 'px-2.5 py-1.5 rounded-lg text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap transition tabular-nums';
+    });
+
+    const captionEl = document.getElementById('scores-filter-caption');
+    if (captionEl) {
+        captionEl.innerText = activeScoresTableFilter === 'all'
+            ? ''
+            : `Menampilkan ${visibleCount} dari ${cntAll} siswa`;
+    }
+
+    if (visibleCount === 0) {
+        const trEmpty = document.createElement('tr');
+        trEmpty.id = 'scores-filter-empty-row';
+        trEmpty.innerHTML = `<td colspan="7" class="p-6 text-center text-xs text-slate-400">Tidak ada siswa yang cocok dengan filter ini. <button type="button" onclick="setScoresTableFilter('all', true)" class="text-blue-600 dark:text-blue-400 font-bold hover:underline ml-1">Tampilkan semua</button></td>`;
+        tbody.appendChild(trEmpty);
+    }
+}
+
 function renderAssessmentsDropdown() {
     const sel = document.getElementById('active-assessment');
     if (!sel) return;
@@ -1322,12 +1444,7 @@ function renderAssessmentsDropdown() {
 
     const prevSelected = sel.value;
     sel.innerHTML = assessmentsCache.length
-        ? assessmentsCache.map(a => {
-            const qd = parseQuizDataSafe(a.quiz_data);
-            const hasQuiz = qd && Array.isArray(qd.questions) && qd.questions.length > 0;
-            const stTag = isAssessmentFinal(a) ? 'Final' : 'Draft';
-            return `<option value="${a.id}">[${stTag}] ${hasQuiz ? '🧩 ' : ''}${a.judul} (${getKategoriLabel(a.kategori)})</option>`;
-        }).join('')
+        ? assessmentsCache.map(a => `<option value="${a.id}">${escapeHtmlSafe(buildAssessmentOptionLabel(a))}</option>`).join('')
         : `<option value="">-- Belum Ada Tugas / Ujian --</option>`;
 
     if (prevSelected && assessmentsCache.some(a => String(a.id) === String(prevSelected))) {
@@ -1368,6 +1485,7 @@ function loadAssessmentScores() {
         if (avgEl) avgEl.innerText = '0.0';
         if (avgMetaEl) avgMetaEl.innerText = 'Pilih penilaian';
         if (tbody) tbody.innerHTML = `<tr><td colspan="6" class="p-6 text-center text-slate-400 italic">Pilih atau buat penilaian baru di atas.</td></tr>`;
+        document.getElementById('scores-quick-filter-bar')?.classList.add('hidden');
         return;
     }
 
@@ -1518,7 +1636,7 @@ function loadAssessmentScores() {
         const stMeta = getStatusUiMeta(statusVal);
 
         return `
-            <tr data-score-stu="${s.id}" class="hover:bg-slate-50 dark:hover:bg-slate-800/50">
+            <tr data-score-stu="${s.id}" data-pending-essay="${pendingEssayCount}" class="hover:bg-slate-50 dark:hover:bg-slate-800/50 transition-colors">
                 <td class="p-2.5 text-center text-slate-400">${idx + 1}</td>
                 <td class="p-2.5">
                     <div class="flex items-center justify-between gap-1.5">
@@ -1586,6 +1704,7 @@ function loadAssessmentScores() {
     hasUnsavedScoresDraft = false;
     setSaveStatusText('scores-save-status', '', 'neutral');
     checkScoresDraftBanner(ass.id);
+    applyScoresTableFilter();
 }
 
 function recalcActiveAssessmentLiveStats() {
@@ -1648,6 +1767,7 @@ function recalcActiveAssessmentLiveStats() {
             avgMetaEl.innerText = `Draft · dari ${gradedCount}/${tot} siswa dinilai`;
         }
     }
+    applyScoresTableFilter();
 }
 
 function collectScoresRowsSnapshot() {
@@ -1859,6 +1979,7 @@ async function saveAssessmentScores() {
     if (!rows.length) return;
 
     isSavingScores = true;
+    window._lastTeacherScoreSaveAt = Date.now();
     const startedAt = performance.now();
     setSaveButtonBusy('btn-save-scores', 'btn-save-scores-label', true, '⏳ Menyimpan...', '💾 Simpan Semua Nilai');
     setSaveStatusText('scores-save-status', 'Menyimpan perubahan ke server...', 'muted');
@@ -1986,7 +2107,9 @@ async function saveAssessmentScores() {
         recalcActiveAssessmentLiveStats();
         if (typeof renderDashboard === 'function') renderDashboard();
         if (typeof renderRekapTab === 'function') renderRekapTab();
-        if (typeof updateNotificationBadges === 'function') updateNotificationBadges();
+        if (typeof syncActiveClassScoresToTeacherInbox === 'function') syncActiveClassScoresToTeacherInbox();
+        else if (typeof updateGuruSidebarBadges === 'function') updateGuruSidebarBadges();
+        updateAssessmentDropdownOptionLabels();
 
         const elapsedSec = ((performance.now() - startedAt) / 1000).toFixed(1);
         setSaveStatusText('scores-save-status', `Tersimpan · ${formatShortSaveClock()} (${elapsedSec} dtk)`, 'saved');

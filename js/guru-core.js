@@ -46,6 +46,23 @@ let guruQrCountdownTimer = null;
 let quizBuilderAssId = null;
 let quizBuilderDraft = { duration_minutes: 20, shuffle: false, show_review: true, questions: [] };
 
+// Cache & State Pusat Notifikasi Pengumpulan Lintas Kelas
+let teacherInboxCache = {
+    assessments: [],
+    scores: [],
+    studentsById: new Map(),
+    items: [],
+    byAssessment: new Map(),
+    loadedAt: null,
+    isLoading: false
+};
+let teacherNotifFilter = 'all';
+let teacherNotifClassFilter = 'all';
+let dashGradingQueueScope = 'all';
+let teacherInboxPollTimer = null;
+let teacherInboxRefreshTimer = null;
+window._lastTeacherScoreSaveAt = 0;
+
 function escapeHtmlSafe(str) {
     return String(str ?? '')
         .replace(/&/g, '&amp;')
@@ -347,6 +364,7 @@ function setupTopbarUser() {
 
 function toggleTopbarProfileMenu(ev) {
     if (ev) ev.stopPropagation();
+    closeTeacherNotifPanel();
     const menu = document.getElementById('topbar-profile-menu');
     const btn = document.getElementById('btn-topbar-profile');
     if (!menu) return;
@@ -365,20 +383,47 @@ function closeTopbarProfileMenu() {
 document.addEventListener('click', (ev) => {
     const badge = document.getElementById('user-badge');
     const menu = document.getElementById('topbar-profile-menu');
-    if (!menu || menu.classList.contains('hidden')) return;
-    if (badge && !badge.contains(ev.target)) closeTopbarProfileMenu();
+    if (menu && !menu.classList.contains('hidden') && badge && !badge.contains(ev.target)) {
+        closeTopbarProfileMenu();
+    }
+    const notifWrap = document.getElementById('topbar-notif-wrap');
+    const notifPanel = document.getElementById('teacher-notif-panel');
+    if (notifPanel && !notifPanel.classList.contains('hidden') && notifWrap && !notifWrap.contains(ev.target)) {
+        closeTeacherNotifPanel();
+    }
 });
 
 document.addEventListener('keydown', (ev) => {
-    if (ev.key === 'Escape') closeTopbarProfileMenu();
+    if (ev.key === 'Escape') {
+        closeTopbarProfileMenu();
+        closeTeacherNotifPanel();
+    }
 });
 
 function logout() {
     closeTopbarProfileMenu();
+    closeTeacherNotifPanel();
     if (guruRealtimeChannel && typeof db.removeChannel === 'function') {
         db.removeChannel(guruRealtimeChannel);
         guruRealtimeChannel = null;
     }
+    if (teacherInboxPollTimer) {
+        clearInterval(teacherInboxPollTimer);
+        teacherInboxPollTimer = null;
+    }
+    if (teacherInboxRefreshTimer) {
+        clearTimeout(teacherInboxRefreshTimer);
+        teacherInboxRefreshTimer = null;
+    }
+    teacherInboxCache = {
+        assessments: [],
+        scores: [],
+        studentsById: new Map(),
+        items: [],
+        byAssessment: new Map(),
+        loadedAt: null,
+        isLoading: false
+    };
     if (guruQrCountdownTimer) {
         clearInterval(guruQrCountdownTimer);
         guruQrCountdownTimer = null;
@@ -475,6 +520,7 @@ async function onGuruPeriodChange() {
     activePeriodName = sel?.value || currentDatePeriodName;
     updateArchivePeriodBanner();
     await loadWorkspaceData();
+    loadTeacherSubmissionInbox({ silent: true });
     if (!document.getElementById('gcontent-wali')?.classList.contains('hidden')) {
         await loadGuruWaliTab();
     }
@@ -486,6 +532,7 @@ async function resetToCurrentDatePeriod() {
     if (sel) sel.value = activePeriodName;
     updateArchivePeriodBanner();
     await loadWorkspaceData();
+    loadTeacherSubmissionInbox({ silent: true });
     if (!document.getElementById('gcontent-wali')?.classList.contains('hidden')) {
         await loadGuruWaliTab();
     }
@@ -650,6 +697,8 @@ async function loadTeacherAmpuan() {
 
     renderTeacherAmpuanCards();
     await onGuruClassDropdownChange();
+    loadTeacherSubmissionInbox({ silent: true });
+    startTeacherInboxPolling();
 }
 
 function renderTeacherAmpuanCards() {
@@ -1022,6 +1071,7 @@ async function loadWorkspaceData() {
         attendanceSessionsCache = [];
     }
 
+    syncActiveClassScoresToTeacherInbox();
     renderDashboard();
     renderGuruMaterialsTab();
     renderStudentsTable();
@@ -1083,22 +1133,648 @@ function openGuruStudentTaskChat(assId, studentId) {
     window.TaskChatHub.openTeacherStudentChat(assId, studentId);
 }
 
+// ==================== 4B. PUSAT NOTIFIKASI PENGUMPULAN & ANTREAN PENILAIAN LINTAS KELAS ====================
+function safeParseJsonObj(raw) {
+    if (!raw) return null;
+    if (typeof raw === 'object') return raw;
+    try {
+        return JSON.parse(raw);
+    } catch {
+        return null;
+    }
+}
+
+function getPendingEssayCountSafe(quizAnswersRaw) {
+    if (typeof getQuizPendingEssayCount === 'function') {
+        return getQuizPendingEssayCount(quizAnswersRaw);
+    }
+    const obj = safeParseJsonObj(quizAnswersRaw);
+    if (!obj || !Array.isArray(obj.items)) return 0;
+    return obj.items.filter(it => it && it.type === 'essay' && !it.graded).length;
+}
+
+function classifySubmissionActionable(sc) {
+    if (!sc) return null;
+    const isDone = sc.status_kumpul === true || sc.status_pengajuan === 'approved';
+    const isPending = sc.status_pengajuan === 'pending' && !isDone;
+    const hasScore = sc.nilai !== null && sc.nilai !== undefined && String(sc.nilai).trim() !== '';
+    const pendingEssayCount = getPendingEssayCountSafe(sc.quiz_answers);
+
+    let kind = null;
+    if (isPending) kind = 'pending';
+    else if (pendingEssayCount > 0) kind = 'essay_review';
+    else if (isDone && !hasScore) kind = 'ungraded';
+    else return null;
+
+    const quizObj = safeParseJsonObj(sc.quiz_answers);
+    const linksArr = safeParseJsonObj(sc.link_tugas_siswa);
+    const hasFiles = Array.isArray(linksArr)
+        ? linksArr.some(f => f && f.type !== 'quiz_result')
+        : (typeof sc.link_tugas_siswa === 'string' && sc.link_tugas_siswa.startsWith('http'));
+
+    const tsRaw = sc.updated_at || sc.created_at || quizObj?.submitted_at || null;
+    const sortTimeMs = tsRaw ? (new Date(tsRaw).getTime() || 0) : 0;
+
+    return {
+        kind,
+        pendingEssayCount,
+        hasFiles,
+        hasQuiz: Boolean(quizObj),
+        sortTimeMs
+    };
+}
+
+function getTeacherNotifSeenStorageKey() {
+    return `sipantau_guru_notif_seen_${currentUser?.id || 'anon'}`;
+}
+
+function getTeacherNotifSeenSet() {
+    try {
+        const raw = localStorage.getItem(getTeacherNotifSeenStorageKey());
+        if (!raw) return new Set();
+        const parsed = JSON.parse(raw);
+        return new Set(Array.isArray(parsed?.keys) ? parsed.keys : []);
+    } catch {
+        return new Set();
+    }
+}
+
+function saveTeacherNotifSeenSet(keysSet) {
+    try {
+        const arr = [...keysSet].slice(-600);
+        localStorage.setItem(getTeacherNotifSeenStorageKey(), JSON.stringify({
+            seenAt: new Date().toISOString(),
+            keys: arr
+        }));
+    } catch {
+        // Abaikan jika storage penuh
+    }
+}
+
+function getInboxItemKey(item) {
+    return `${item.assessmentId}_${item.studentId}_${item.kind}_${item.pendingEssayCount || 0}`;
+}
+
+function rebuildTeacherInboxComputedState() {
+    const assMap = new Map(teacherInboxCache.assessments.map(a => [Number(a.id), a]));
+    const clsMap = new Map(classesCache.map(c => [Number(c.id), c.nama_kelas]));
+    const seenSet = getTeacherNotifSeenSet();
+    const items = [];
+    const byAssessment = new Map();
+
+    teacherInboxCache.scores.forEach(sc => {
+        const ass = assMap.get(Number(sc.assessment_id));
+        if (!ass) return;
+        const meta = classifySubmissionActionable(sc);
+        if (!meta) return;
+
+        const stu = teacherInboxCache.studentsById.get(Number(sc.student_id));
+        const amp = ampuanCache.find(a => Number(a.class_id) === Number(ass.class_id) && a.mapel === ass.mapel);
+        const className = clsMap.get(Number(ass.class_id)) || amp?.classes?.nama_kelas || 'Kelas';
+        const item = {
+            scoreId: Number(sc.id || 0),
+            classId: Number(ass.class_id),
+            ampuanId: amp ? Number(amp.id) : null,
+            className,
+            mapel: ass.mapel || '',
+            assessmentId: Number(ass.id),
+            assessmentTitle: ass.judul || 'Tugas',
+            kategori: ass.kategori || 'tugas',
+            gradingStatus: String(ass.grading_status || 'draft').toLowerCase() === 'final' ? 'final' : 'draft',
+            studentId: Number(sc.student_id),
+            studentName: stu?.nama || 'Siswa',
+            studentNisn: stu?.nisn || '',
+            kind: meta.kind,
+            pendingEssayCount: meta.pendingEssayCount,
+            hasFiles: meta.hasFiles,
+            hasQuiz: meta.hasQuiz,
+            sortTimeMs: meta.sortTimeMs
+        };
+        item.key = getInboxItemKey(item);
+        item.isNew = !seenSet.has(item.key);
+        items.push(item);
+
+        const existingGroup = byAssessment.get(item.assessmentId) || {
+            assessmentId: item.assessmentId,
+            assessmentTitle: item.assessmentTitle,
+            classId: item.classId,
+            ampuanId: item.ampuanId,
+            className: item.className,
+            mapel: item.mapel,
+            kategori: item.kategori,
+            gradingStatus: item.gradingStatus,
+            totalActionable: 0,
+            pendingCount: 0,
+            ungradedCount: 0,
+            essayReviewCount: 0,
+            newCount: 0,
+            latestSortKey: 0
+        };
+        existingGroup.totalActionable++;
+        if (item.kind === 'pending') existingGroup.pendingCount++;
+        else if (item.kind === 'essay_review') existingGroup.essayReviewCount++;
+        else existingGroup.ungradedCount++;
+        if (item.isNew) existingGroup.newCount++;
+        const sk = item.sortTimeMs || item.scoreId;
+        if (sk > existingGroup.latestSortKey) existingGroup.latestSortKey = sk;
+        byAssessment.set(item.assessmentId, existingGroup);
+    });
+
+    const kindRank = { pending: 0, essay_review: 1, ungraded: 2 };
+    items.sort((a, b) => {
+        if (a.isNew !== b.isNew) return a.isNew ? -1 : 1;
+        if (kindRank[a.kind] !== kindRank[b.kind]) return kindRank[a.kind] - kindRank[b.kind];
+        if (b.sortTimeMs !== a.sortTimeMs) return b.sortTimeMs - a.sortTimeMs;
+        return b.scoreId - a.scoreId;
+    });
+
+    teacherInboxCache.items = items;
+    teacherInboxCache.byAssessment = byAssessment;
+}
+
+function syncActiveClassScoresToTeacherInbox() {
+    if (!activeClassId) return;
+    const activeAmp = getActiveAmpuan();
+    const mapelName = activeAmp?.mapel || '';
+
+    // Perbarui peta siswa kelas aktif
+    studentsCache.forEach(s => {
+        teacherInboxCache.studentsById.set(Number(s.id), {
+            id: Number(s.id),
+            class_id: Number(s.class_id || activeClassId),
+            nama: s.nama,
+            nisn: s.nisn
+        });
+    });
+
+    // Ganti daftar assessment untuk pasangan (activeClassId, mapelName)
+    const remainingAss = teacherInboxCache.assessments.filter(a =>
+        !(Number(a.class_id) === Number(activeClassId) && (!mapelName || a.mapel === mapelName))
+    );
+    teacherInboxCache.assessments = [...remainingAss, ...assessmentsCache];
+
+    // Ganti daftar skor untuk seluruh assessment di kelas & mapel aktif
+    const activeAssIds = new Set(assessmentsCache.map(a => Number(a.id)));
+    const remainingScores = teacherInboxCache.scores.filter(sc => !activeAssIds.has(Number(sc.assessment_id)));
+    teacherInboxCache.scores = [...remainingScores, ...scoresCache];
+
+    rebuildTeacherInboxComputedState();
+    updateGuruSidebarBadges();
+    renderTeacherNotifPanel();
+    if (typeof renderDashboardGradingQueue === 'function') renderDashboardGradingQueue();
+    if (typeof updateAssessmentDropdownOptionLabels === 'function') updateAssessmentDropdownOptionLabels();
+}
+
+async function loadTeacherSubmissionInbox(options = {}) {
+    const { silent = true, notifyNew = false } = options;
+    if (!currentUser || currentUser.role === 'admin' || teacherInboxCache.isLoading) return;
+    if (!ampuanCache.length) {
+        teacherInboxCache.assessments = [];
+        teacherInboxCache.scores = [];
+        teacherInboxCache.items = [];
+        teacherInboxCache.byAssessment = new Map();
+        teacherInboxCache.loadedAt = new Date();
+        updateGuruSidebarBadges();
+        renderTeacherNotifPanel();
+        if (typeof renderDashboardGradingQueue === 'function') renderDashboardGradingQueue();
+        return;
+    }
+
+    const prevKeys = new Set(teacherInboxCache.items.map(it => it.key));
+    const hadLoadedBefore = Boolean(teacherInboxCache.loadedAt);
+    teacherInboxCache.isLoading = true;
+    if (!silent) renderTeacherNotifPanel();
+
+    try {
+        const uniqueClassIds = [...new Set(ampuanCache.map(a => Number(a.class_id)).filter(Boolean))];
+        const ampPairSet = new Set(ampuanCache.map(a => `${Number(a.class_id)}::${a.mapel}`));
+
+        const [assRes, stuRes] = await Promise.all([
+            db.from('assessments')
+                .select('id, class_id, mapel, periode, judul, kategori, grading_status, deadline, quiz_data')
+                .in('class_id', uniqueClassIds),
+            db.from('students')
+                .select('id, class_id, nama, nisn')
+                .in('class_id', uniqueClassIds)
+        ]);
+
+        const matchedAssessments = (assRes.data || []).filter(a =>
+            ampPairSet.has(`${Number(a.class_id)}::${a.mapel}`) && matchesActivePeriod(a.periode)
+        );
+        const studentsMap = new Map();
+        (stuRes.data || []).forEach(s => studentsMap.set(Number(s.id), s));
+
+        let allScores = [];
+        const assIds = matchedAssessments.map(a => Number(a.id));
+        if (assIds.length > 0) {
+            const scRes = await db.from('scores')
+                .select('id, assessment_id, student_id, status_kumpul, status_pengajuan, nilai, link_tugas_siswa, quiz_answers')
+                .in('assessment_id', assIds);
+            allScores = scRes.data || [];
+        }
+
+        teacherInboxCache.assessments = matchedAssessments;
+        teacherInboxCache.scores = allScores;
+        teacherInboxCache.studentsById = studentsMap;
+        teacherInboxCache.loadedAt = new Date();
+        rebuildTeacherInboxComputedState();
+
+        if (notifyNew && hadLoadedBefore && (Date.now() - (window._lastTeacherScoreSaveAt || 0) > 3500)) {
+            const newlyArrived = teacherInboxCache.items.filter(it => !prevKeys.has(it.key));
+            if (newlyArrived.length > 0) {
+                const top = newlyArrived[0];
+                const extra = newlyArrived.length > 1 ? ` (+${newlyArrived.length - 1} lainnya)` : '';
+                const msg = `${top.studentName} (${top.className} · ${top.mapel}) mengumpulkan "${top.assessmentTitle}"${extra}`;
+                showToast(msg, 'info', {
+                    actionLabel: 'Lihat',
+                    onAction: () => openSubmissionNotificationTarget(top.classId, top.mapel, top.assessmentId, top.studentId)
+                });
+                maybeTriggerBrowserNotif('Pengumpulan Tugas Baru — PantauBelajar', msg, () => {
+                    window.focus();
+                    openSubmissionNotificationTarget(top.classId, top.mapel, top.assessmentId, top.studentId);
+                });
+            }
+        }
+    } catch (err) {
+        console.warn('Gagal memuat pusat notifikasi lintas kelas:', err?.message || err);
+    } finally {
+        teacherInboxCache.isLoading = false;
+        updateGuruSidebarBadges();
+        renderTeacherNotifPanel();
+        if (typeof renderDashboardGradingQueue === 'function') renderDashboardGradingQueue();
+        if (typeof updateAssessmentDropdownOptionLabels === 'function') updateAssessmentDropdownOptionLabels();
+    }
+}
+
+function refreshTeacherSubmissionInbox(manual = false) {
+    loadTeacherSubmissionInbox({ silent: !manual, notifyNew: false }).then(() => {
+        if (manual) showToast('Daftar notifikasi pengumpulan diperbarui.', 'success');
+    });
+}
+
+function startTeacherInboxPolling() {
+    if (teacherInboxPollTimer) return;
+    teacherInboxPollTimer = setInterval(() => {
+        if (document.visibilityState === 'visible' && currentUser && currentUser.role !== 'admin') {
+            loadTeacherSubmissionInbox({ silent: true, notifyNew: true });
+        }
+    }, 90000);
+}
+
+// ==================== NOTIFIKASI BROWSER OPSIONAL (OPT-IN) ====================
+function getBrowserNotifPrefKey() {
+    return `sipantau_browser_notif_${currentUser?.id || 'anon'}`;
+}
+
+function isBrowserNotifEnabled() {
+    if (typeof Notification === 'undefined') return false;
+    return localStorage.getItem(getBrowserNotifPrefKey()) === 'on' && Notification.permission === 'granted';
+}
+
+function updateBrowserNotifToggleUI() {
+    const btn = document.getElementById('btn-browser-notif-toggle');
+    if (!btn) return;
+    if (typeof Notification === 'undefined') {
+        btn.innerText = 'Notif Browser: Tidak Didukung';
+        btn.disabled = true;
+        btn.classList.add('opacity-50');
+        return;
+    }
+    const enabled = isBrowserNotifEnabled();
+    btn.disabled = false;
+    btn.classList.remove('opacity-50');
+    btn.innerText = enabled ? 'Notif Browser: Aktif' : 'Notif Browser: Mati';
+    btn.className = enabled
+        ? 'px-2.5 py-1.5 rounded-lg border border-emerald-300 dark:border-emerald-700 bg-emerald-50 dark:bg-emerald-950/60 text-[11px] font-extrabold text-emerald-700 dark:text-emerald-300 whitespace-nowrap transition'
+        : 'px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap transition';
+}
+
+async function toggleBrowserNotifPref() {
+    if (typeof Notification === 'undefined') {
+        return showToast('Browser ini belum mendukung notifikasi sistem.', 'info');
+    }
+    if (isBrowserNotifEnabled()) {
+        localStorage.setItem(getBrowserNotifPrefKey(), 'off');
+        updateBrowserNotifToggleUI();
+        showToast('Notifikasi browser dinonaktifkan.', 'info');
+        return;
+    }
+    if (Notification.permission === 'denied') {
+        return showToast('Izin notifikasi diblokir browser. Aktifkan lewat ikon gembok di bilah alamat browser.', 'error');
+    }
+    let perm = Notification.permission;
+    if (perm !== 'granted') {
+        try {
+            perm = await Notification.requestPermission();
+        } catch {
+            perm = 'denied';
+        }
+    }
+    if (perm === 'granted') {
+        localStorage.setItem(getBrowserNotifPrefKey(), 'on');
+        updateBrowserNotifToggleUI();
+        showToast('Notifikasi browser aktif! Anda akan diberi tahu saat ada pengumpulan baru.');
+    } else {
+        localStorage.setItem(getBrowserNotifPrefKey(), 'off');
+        updateBrowserNotifToggleUI();
+        showToast('Izin notifikasi tidak diberikan.', 'info');
+    }
+}
+
+function maybeTriggerBrowserNotif(title, body, onClickCb) {
+    if (!isBrowserNotifEnabled()) return;
+    if (document.visibilityState === 'visible' && document.hasFocus()) return;
+    try {
+        const n = new Notification(title, {
+            body,
+            icon: '/pwa-192x192.png',
+            badge: '/pwa-192x192.png',
+            tag: 'pantaubelajar-submission'
+        });
+        n.onclick = () => {
+            n.close();
+            if (typeof onClickCb === 'function') onClickCb();
+        };
+    } catch {
+        // Abaikan jika browser membatasi constructor Notification
+    }
+}
+
+// ==================== PANEL LONCENG NOTIFIKASI & LOMPATAN 1-KLIK ====================
+function toggleTeacherNotifPanel(ev) {
+    if (ev) ev.stopPropagation();
+    closeTopbarProfileMenu();
+    const panel = document.getElementById('teacher-notif-panel');
+    const btn = document.getElementById('btn-topbar-notif');
+    if (!panel) return;
+    const willOpen = panel.classList.contains('hidden');
+    panel.classList.toggle('hidden', !willOpen);
+    if (btn) btn.setAttribute('aria-expanded', String(willOpen));
+    if (willOpen) {
+        updateBrowserNotifToggleUI();
+        renderTeacherNotifPanel();
+        if (!teacherInboxCache.loadedAt && !teacherInboxCache.isLoading) {
+            loadTeacherSubmissionInbox({ silent: false });
+        }
+    }
+}
+
+function closeTeacherNotifPanel() {
+    const panel = document.getElementById('teacher-notif-panel');
+    const btn = document.getElementById('btn-topbar-notif');
+    if (panel) panel.classList.add('hidden');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+function setTeacherNotifFilter(filter) {
+    teacherNotifFilter = filter || 'all';
+    renderTeacherNotifPanel();
+}
+
+function setTeacherNotifClassFilter(val) {
+    teacherNotifClassFilter = val || 'all';
+    renderTeacherNotifPanel();
+}
+
+function markTeacherNotifSeen() {
+    const seenSet = getTeacherNotifSeenSet();
+    teacherInboxCache.items.forEach(it => seenSet.add(it.key));
+    saveTeacherNotifSeenSet(seenSet);
+    rebuildTeacherInboxComputedState();
+    updateGuruSidebarBadges();
+    renderTeacherNotifPanel();
+    showToast('Semua notifikasi ditandai sudah dilihat.', 'info');
+}
+
+function renderTeacherNotifPanel() {
+    const listEl = document.getElementById('teacher-notif-list');
+    const summaryEl = document.getElementById('teacher-notif-summary');
+    const updatedEl = document.getElementById('teacher-notif-updated');
+    const clsSelect = document.getElementById('notif-class-filter');
+    if (!listEl) return;
+
+    updateBrowserNotifToggleUI();
+
+    // Populate filter kelas/mapel jika guru mengampu lebih dari 1 ampuan
+    if (clsSelect) {
+        if (ampuanCache.length > 1) {
+            const prevVal = teacherNotifClassFilter;
+            const opts = ampuanCache.map(a => {
+                const clsName = a.classes?.nama_kelas || classesCache.find(c => Number(c.id) === Number(a.class_id))?.nama_kelas || 'Kelas';
+                const key = `${Number(a.class_id)}::${a.mapel}`;
+                const cnt = teacherInboxCache.items.filter(it => `${it.classId}::${it.mapel}` === key).length;
+                return `<option value="${escapeHtmlSafe(key)}">${escapeHtmlSafe(clsName)} · ${escapeHtmlSafe(a.mapel)}${cnt > 0 ? ` (${cnt})` : ''}</option>`;
+            }).join('');
+            clsSelect.innerHTML = `<option value="all">Semua Kelas &amp; Mapel Diampu (${teacherInboxCache.items.length})</option>${opts}`;
+            clsSelect.value = prevVal;
+            if (clsSelect.value !== prevVal) {
+                teacherNotifClassFilter = 'all';
+                clsSelect.value = 'all';
+            }
+            clsSelect.classList.remove('hidden');
+        } else {
+            clsSelect.classList.add('hidden');
+            teacherNotifClassFilter = 'all';
+        }
+    }
+
+    const baseItems = teacherNotifClassFilter === 'all'
+        ? teacherInboxCache.items
+        : teacherInboxCache.items.filter(it => `${it.classId}::${it.mapel}` === teacherNotifClassFilter);
+
+    const pendingItems = baseItems.filter(it => it.kind === 'pending');
+    const ungradedItems = baseItems.filter(it => it.kind === 'ungraded' || it.kind === 'essay_review');
+
+    const tabsMeta = [
+        { id: 'all', label: `Semua (${baseItems.length})` },
+        { id: 'pending', label: `Baru (${pendingItems.length})` },
+        { id: 'ungraded', label: `Belum Nilai (${ungradedItems.length})` }
+    ];
+    tabsMeta.forEach(t => {
+        const btn = document.getElementById(`notif-tab-${t.id}`);
+        if (!btn) return;
+        btn.innerText = t.label;
+        const active = teacherNotifFilter === t.id;
+        btn.className = active
+            ? 'px-2 py-1.5 rounded-lg text-[11px] font-extrabold bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs whitespace-nowrap transition tabular-nums'
+            : 'px-2 py-1.5 rounded-lg text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap transition tabular-nums';
+    });
+
+    if (summaryEl) {
+        if (teacherInboxCache.isLoading && !teacherInboxCache.loadedAt) {
+            summaryEl.innerText = 'Memeriksa pengumpulan lintas kelas...';
+        } else if (teacherInboxCache.items.length === 0) {
+            summaryEl.innerText = 'Semua pengumpulan siswa sudah dinilai';
+        } else {
+            const totPending = teacherInboxCache.items.filter(i => i.kind === 'pending').length;
+            const totUngraded = teacherInboxCache.items.length - totPending;
+            summaryEl.innerText = `${teacherInboxCache.items.length} antrean · ${totPending} baru kumpul · ${totUngraded} belum nilai`;
+        }
+    }
+
+    if (updatedEl) {
+        if (teacherInboxCache.loadedAt) {
+            const hh = String(teacherInboxCache.loadedAt.getHours()).padStart(2, '0');
+            const mm = String(teacherInboxCache.loadedAt.getMinutes()).padStart(2, '0');
+            updatedEl.innerText = `Diperbarui ${hh}:${mm}`;
+        } else {
+            updatedEl.innerText = 'Sinkron otomatis aktif';
+        }
+    }
+
+    if (teacherInboxCache.isLoading && !teacherInboxCache.loadedAt) {
+        listEl.innerHTML = `<div class="p-6 text-center text-xs text-slate-400">Memuat daftar pengumpulan siswa...</div>`;
+        return;
+    }
+
+    const filtered = teacherNotifFilter === 'pending'
+        ? pendingItems
+        : (teacherNotifFilter === 'ungraded' ? ungradedItems : baseItems);
+
+    if (filtered.length === 0) {
+        const emptyText = teacherNotifFilter === 'pending'
+            ? 'Tidak ada pengajuan pengumpulan baru yang menunggu verifikasi.'
+            : (teacherNotifFilter === 'ungraded'
+                ? 'Tidak ada tugas terkumpul yang nilainya masih kosong.'
+                : 'Semua pengumpulan siswa di kelas Anda sudah selesai dinilai.');
+        listEl.innerHTML = `
+            <div class="p-7 text-center space-y-1.5">
+                <div class="text-2xl text-emerald-500"><i class="fa-regular fa-circle-check"></i></div>
+                <p class="text-xs font-extrabold text-slate-800 dark:text-slate-200">Antrean Bersih</p>
+                <p class="text-[11px] text-slate-500 dark:text-slate-400 leading-relaxed">${emptyText}</p>
+            </div>
+        `;
+        return;
+    }
+
+    listEl.innerHTML = filtered.slice(0, 60).map(item => {
+        const statusText = item.kind === 'pending'
+            ? 'Menunggu Verifikasi'
+            : (item.kind === 'essay_review' ? `${item.pendingEssayCount} Esai Perlu Koreksi` : 'Sudah Kumpul · Belum Dinilai');
+        const statusCls = item.kind === 'pending'
+            ? 'text-amber-700 dark:text-amber-300'
+            : (item.kind === 'essay_review' ? 'text-indigo-700 dark:text-indigo-300' : 'text-blue-700 dark:text-blue-300');
+        const iconCls = item.kind === 'pending'
+            ? 'bg-amber-50 dark:bg-amber-950/60 text-amber-600 dark:text-amber-300 border-amber-200/80 dark:border-amber-800'
+            : (item.kind === 'essay_review'
+                ? 'bg-indigo-50 dark:bg-indigo-950/60 text-indigo-600 dark:text-indigo-300 border-indigo-200/80 dark:border-indigo-800'
+                : 'bg-blue-50 dark:bg-blue-950/60 text-blue-600 dark:text-blue-300 border-blue-200/80 dark:border-blue-800');
+        const iconHtml = item.kind === 'pending'
+            ? '<i class="fa-solid fa-paper-plane"></i>'
+            : (item.kind === 'essay_review' ? '<i class="fa-solid fa-pen-nib"></i>' : '<i class="fa-solid fa-clipboard-check"></i>');
+
+        const mapelEsc = encodeURIComponent(item.mapel || '');
+        return `
+            <button type="button" onclick="openSubmissionNotificationTarget(${item.classId}, decodeURIComponent('${mapelEsc}'), ${item.assessmentId}, ${item.studentId})" class="w-full text-left px-4 py-3 hover:bg-slate-50 dark:hover:bg-slate-800/60 transition flex items-start gap-3 ${item.isNew ? 'bg-blue-50/40 dark:bg-blue-950/20' : ''}">
+                <div class="w-9 h-9 rounded-xl border ${iconCls} flex items-center justify-center text-xs shrink-0 mt-0.5">
+                    ${iconHtml}
+                </div>
+                <div class="min-w-0 flex-1 space-y-0.5">
+                    <div class="flex items-center justify-between gap-2">
+                        <span class="text-xs font-extrabold text-slate-900 dark:text-white truncate">${escapeHtmlSafe(item.studentName)}</span>
+                        <span class="text-[11px] font-bold text-blue-600 dark:text-blue-400 shrink-0">${item.isNew ? 'Baru · ' : ''}Nilai →</span>
+                    </div>
+                    <div class="text-[11px] font-semibold text-slate-700 dark:text-slate-300 truncate">${escapeHtmlSafe(item.assessmentTitle)}</div>
+                    <div class="flex flex-wrap items-center gap-x-1.5 gap-y-0.5 text-[11px] text-slate-500 dark:text-slate-400">
+                        <span class="font-bold ${statusCls}">${statusText}</span>
+                        <span aria-hidden="true">·</span>
+                        <span class="truncate">${escapeHtmlSafe(item.className)} · ${escapeHtmlSafe(item.mapel)}</span>
+                    </div>
+                </div>
+            </button>
+        `;
+    }).join('');
+
+    if (filtered.length > 60) {
+        listEl.innerHTML += `<div class="px-4 py-2.5 text-center text-[11px] text-slate-400 tabular-nums">Menampilkan 60 dari ${filtered.length} antrean. Gunakan filter kelas untuk menyaring lebih spesifik.</div>`;
+    }
+}
+
+async function openSubmissionNotificationTarget(classId, mapel, assessmentId, studentId = null) {
+    closeTeacherNotifPanel();
+    toggleMobileSidebar(true);
+
+    const targetClassId = Number(classId);
+    const targetAssId = Number(assessmentId);
+    const targetStuId = studentId ? Number(studentId) : null;
+
+    // Tandai item siswa ini sudah dilihat di localStorage
+    if (targetStuId) {
+        const seenSet = getTeacherNotifSeenSet();
+        teacherInboxCache.items
+            .filter(it => it.assessmentId === targetAssId && it.studentId === targetStuId)
+            .forEach(it => seenSet.add(it.key));
+        saveTeacherNotifSeenSet(seenSet);
+        rebuildTeacherInboxComputedState();
+        updateGuruSidebarBadges();
+    }
+
+    const activeAmp = getActiveAmpuan();
+    const needSwitchWorkspace = Number(activeClassId) !== targetClassId || (mapel && activeAmp?.mapel !== mapel);
+
+    if (needSwitchWorkspace) {
+        const targetAmp = ampuanCache.find(a => Number(a.class_id) === targetClassId && (!mapel || a.mapel === mapel))
+            || ampuanCache.find(a => Number(a.class_id) === targetClassId);
+        if (targetAmp) {
+            activeClassId = Number(targetAmp.class_id);
+            activeAmpuanId = Number(targetAmp.id);
+            const clsSel = document.getElementById('guru-active-class');
+            if (clsSel) clsSel.value = String(activeClassId);
+            await onGuruClassDropdownChange(true);
+        }
+    }
+
+    switchGuruTab('nilai');
+    if (typeof setScoresTableFilter === 'function') {
+        setScoresTableFilter('all', true);
+    }
+
+    const sel = document.getElementById('active-assessment');
+    if (sel && targetAssId) {
+        sel.value = String(targetAssId);
+        if (typeof loadAssessmentScores === 'function') loadAssessmentScores();
+    }
+
+    if (targetStuId) {
+        setTimeout(() => {
+            const tr = document.querySelector(`#scores-tbody tr[data-score-stu="${targetStuId}"]`);
+            if (tr) {
+                tr.scrollIntoView({ behavior: 'smooth', block: 'center' });
+                tr.classList.add('bg-blue-50', 'dark:bg-blue-950/60', 'ring-2', 'ring-blue-500/70');
+                setTimeout(() => {
+                    tr.classList.remove('bg-blue-50', 'dark:bg-blue-950/60', 'ring-2', 'ring-blue-500/70');
+                }, 3200);
+            }
+        }, 120);
+    }
+}
+
 function updateGuruSidebarBadges() {
     const assIdsSet = new Set(assessmentsCache.map(a => Number(a.id)));
-    const needReviewCount = scoresCache.filter(sc =>
-        assIdsSet.has(Number(sc.assessment_id)) &&
-        (sc.status_pengajuan === 'pending' || ((sc.status_kumpul === true || sc.status_pengajuan === 'approved') && (sc.nilai === null || sc.nilai === undefined || sc.nilai === '')))
-    ).length;
+    const activeNeedReviewCount = scoresCache.filter(sc => {
+        if (!assIdsSet.has(Number(sc.assessment_id))) return false;
+        return Boolean(classifySubmissionActionable(sc));
+    }).length;
+
+    const globalActionableCount = teacherInboxCache.loadedAt
+        ? teacherInboxCache.items.length
+        : activeNeedReviewCount;
+
+    const topBellBadge = document.getElementById('badge-guru-notif-top');
+    if (topBellBadge) {
+        topBellBadge.innerText = globalActionableCount > 99 ? '99+' : String(globalActionableCount);
+        topBellBadge.classList.toggle('hidden', globalActionableCount === 0);
+    }
 
     const nilaiBadge = document.getElementById('badge-guru-nilai');
     if (nilaiBadge) {
-        nilaiBadge.innerText = needReviewCount > 99 ? '99+' : String(needReviewCount);
-        nilaiBadge.classList.toggle('hidden', needReviewCount === 0);
+        nilaiBadge.innerText = activeNeedReviewCount > 99 ? '99+' : String(activeNeedReviewCount);
+        nilaiBadge.classList.toggle('hidden', activeNeedReviewCount === 0);
     }
     const mobileNilaiBadge = document.getElementById('mbadge-guru-nilai');
     if (mobileNilaiBadge) {
-        mobileNilaiBadge.innerText = needReviewCount > 99 ? '99+' : String(needReviewCount);
-        mobileNilaiBadge.classList.toggle('hidden', needReviewCount === 0);
+        mobileNilaiBadge.innerText = activeNeedReviewCount > 99 ? '99+' : String(activeNeedReviewCount);
+        mobileNilaiBadge.classList.toggle('hidden', activeNeedReviewCount === 0);
     }
 
     if (activeGuruTab === 'pengumuman' && currentUser?.id && activeClassId) {
@@ -1133,14 +1809,60 @@ function setupGuruRealtime() {
         }, 500);
     };
 
+    const scheduleInboxSync = () => {
+        clearTimeout(teacherInboxRefreshTimer);
+        teacherInboxRefreshTimer = setTimeout(() => {
+            loadTeacherSubmissionInbox({ silent: true, notifyNew: false });
+        }, 450);
+    };
+
     let channelBuilder = db.channel(`guru-live-${currentUser.id}`)
         .on('postgres_changes', { event: '*', schema: 'public', table: 'scores' }, (payload) => {
             const row = payload.new;
             if (!row) return;
-            const isActiveClassTask = assessmentsCache.some(a => Number(a.id) === Number(row.assessment_id));
-            if (isActiveClassTask) {
-                const isNewSubmission = row.status_pengajuan === 'pending' || row.status_kumpul === true;
-                scheduleRefresh(isNewSubmission ? '🔔 Pembaruan pengumpulan tugas siswa!' : null);
+
+            const assId = Number(row.assessment_id);
+            const activeAss = assessmentsCache.find(a => Number(a.id) === assId);
+            const inboxAss = teacherInboxCache.assessments.find(a => Number(a.id) === assId);
+            const matchedAss = activeAss || inboxAss;
+            if (!matchedAss) return;
+
+            // Update cache inbox di memori secara cepat agar angka Lonceng langsung berubah
+            const scIdx = teacherInboxCache.scores.findIndex(s => Number(s.id) === Number(row.id));
+            if (scIdx >= 0) teacherInboxCache.scores[scIdx] = { ...teacherInboxCache.scores[scIdx], ...row };
+            else teacherInboxCache.scores.push(row);
+            rebuildTeacherInboxComputedState();
+            updateGuruSidebarBadges();
+            renderTeacherNotifPanel();
+            if (typeof renderDashboardGradingQueue === 'function') renderDashboardGradingQueue();
+
+            const actionable = classifySubmissionActionable(row);
+            const isRecentOwnSave = (Date.now() - (window._lastTeacherScoreSaveAt || 0)) < 3500;
+            if (actionable && !isRecentOwnSave) {
+                const stu = teacherInboxCache.studentsById.get(Number(row.student_id))
+                    || studentsCache.find(s => Number(s.id) === Number(row.student_id));
+                const clsName = classesCache.find(c => Number(c.id) === Number(matchedAss.class_id))?.nama_kelas || 'Kelas';
+                const stuName = stu?.nama || 'Siswa';
+                const msg = `${stuName} (${clsName} · ${matchedAss.mapel || ''}) mengumpulkan "${matchedAss.judul || 'Tugas'}"`;
+                showToast(msg, 'info', {
+                    actionLabel: 'Lihat',
+                    onAction: () => openSubmissionNotificationTarget(matchedAss.class_id, matchedAss.mapel, matchedAss.id, row.student_id)
+                });
+                maybeTriggerBrowserNotif('Pengumpulan Tugas Baru — PantauBelajar', msg, () => {
+                    window.focus();
+                    openSubmissionNotificationTarget(matchedAss.class_id, matchedAss.mapel, matchedAss.id, row.student_id);
+                });
+            }
+
+            if (activeAss) {
+                // Jangan menimpa draf lokal guru yang sedang mengetik nilai
+                if (typeof hasUnsavedScoresDraft !== 'undefined' && hasUnsavedScoresDraft) {
+                    scheduleInboxSync();
+                } else {
+                    scheduleRefresh(null);
+                }
+            } else {
+                scheduleInboxSync();
             }
         })
         .on('postgres_changes', { event: 'INSERT', schema: 'public', table: 'announcement_comments' }, (payload) => {
