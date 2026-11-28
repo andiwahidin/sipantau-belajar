@@ -19,9 +19,9 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" />
-    <link rel="stylesheet" href="tailwind.css?v=1.5">
+    <link rel="stylesheet" href="tailwind.css?v=1.6">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
-    <link rel="stylesheet" href="style.css?v=10.0">
+    <link rel="stylesheet" href="style.css?v=10.1">
     <script>
         // Deteksi otomatis tema perangkat (Light / Dark) sebelum render agar bebas flicker
         (function initAutoTheme() {
@@ -189,17 +189,25 @@
                 <button type="button" onclick="copyStudentPortalLink()" class="w-full py-2 px-3 rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 text-blue-700 dark:text-blue-300 text-xs font-extrabold flex items-center justify-center gap-2 transition">
                     🔗 Salin Link LMS Siswa
                 </button>
+                <div class="grid grid-cols-2 gap-1.5 pt-1">
+                    <button type="button" onclick="toggleMobileSidebar(true); openPasswordModal()" class="py-2 px-2.5 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 text-[11px] font-bold flex items-center justify-center gap-1.5 transition">
+                        🔑 Password
+                    </button>
+                    <button type="button" onclick="toggleMobileSidebar(true); logout()" class="py-2 px-2.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 border border-rose-200/80 dark:border-rose-900 text-[11px] font-extrabold flex items-center justify-center gap-1.5 transition">
+                        Keluar
+                    </button>
+                </div>
                 <a href="privacy.html" class="block text-center text-[11px] text-slate-400 hover:underline">Kebijakan Privasi</a>
             </div>
         </aside>
 
         <!-- KONTEN UTAMA KANAN -->
-        <div class="flex-1 lg:ml-64 flex flex-col min-w-0 w-full max-w-full">
+        <div class="flex-1 lg:ml-64 flex flex-col min-w-0 w-full max-w-full overflow-x-clip">
 
             <!-- TOPBAR -->
-            <header class="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-30 px-3 sm:px-5 lg:px-6 py-2.5 flex items-center justify-between gap-2 sm:gap-3">
-                <div class="flex items-center gap-2 sm:gap-2.5 min-w-0 flex-1 max-w-sm">
-                    <button type="button" onclick="toggleMobileSidebar()" class="lg:hidden w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0 transition" aria-label="Buka Menu">
+            <header class="bg-white dark:bg-slate-900 border-b border-slate-200 dark:border-slate-800 sticky top-0 z-30 px-3 sm:px-5 lg:px-6 py-2 flex items-center justify-between gap-2 sm:gap-3 min-w-0 w-full max-w-full">
+                <div class="flex items-center gap-2 sm:gap-2.5 min-w-0 sm:flex-1 sm:max-w-sm shrink-0 sm:shrink">
+                    <button type="button" onclick="toggleMobileSidebar()" class="lg:hidden w-10 h-10 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-700 dark:text-slate-200 flex items-center justify-center shrink-0 transition" aria-label="Buka Menu">
                         <i class="fa-solid fa-bars"></i>
                     </button>
                     <div class="relative hidden sm:block flex-1 min-w-[140px]">
@@ -208,31 +216,50 @@
                     </div>
                 </div>
 
-                <div class="flex items-center gap-1.5 sm:gap-2 justify-end shrink-0">
+                <div class="flex items-center gap-1.5 sm:gap-2 justify-end min-w-0 shrink">
                     <!-- PEMILIH PERIODE AKADEMIK OTOMATIS -->
-                    <div class="flex items-center gap-1.5 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/80 px-2.5 py-1.5 rounded-xl shrink-0 whitespace-nowrap">
+                    <div class="flex items-center gap-1 sm:gap-1.5 bg-indigo-50 dark:bg-indigo-950/60 border border-indigo-200 dark:border-indigo-800/80 px-2 sm:px-2.5 py-1.5 rounded-xl min-w-0 max-w-[138px] sm:max-w-[200px] shrink">
                         <span class="text-xs leading-none shrink-0">🗓️</span>
-                        <span class="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hidden xl:inline">Periode:</span>
-                        <select id="guru-active-period" onchange="onGuruPeriodChange()" class="bg-transparent text-[11px] sm:text-xs font-extrabold text-indigo-900 dark:text-indigo-200 outline-none cursor-pointer border-0 p-0 whitespace-nowrap">
+                        <span class="text-[11px] font-bold text-indigo-700 dark:text-indigo-300 hidden xl:inline shrink-0">Periode:</span>
+                        <select id="guru-active-period" onchange="onGuruPeriodChange()" class="bg-transparent text-[11px] sm:text-xs font-extrabold text-indigo-900 dark:text-indigo-200 outline-none cursor-pointer border-0 p-0 min-w-0 w-full truncate">
                             <option value="Semester Ganjil 2026">Ganjil 2026</option>
                         </select>
                     </div>
 
-                    <button type="button" onclick="openGuruTaskChatHub()" class="relative w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800 flex items-center justify-center text-xs sm:text-sm shrink-0 transition" title="Chat Tugas & Grup Kelompok">
+                    <button type="button" onclick="openGuruTaskChatHub()" class="relative w-9 h-9 rounded-xl bg-blue-50 dark:bg-blue-950/60 hover:bg-blue-100 dark:hover:bg-blue-900/60 text-blue-700 dark:text-blue-300 border border-blue-200/80 dark:border-blue-800 flex items-center justify-center text-xs sm:text-sm shrink-0 transition" title="Chat Tugas & Grup Kelompok" aria-label="Chat Tugas">
                         <i class="fa-solid fa-comments"></i>
                         <span id="badge-guru-taskchat-top" class="hidden absolute -top-1 -right-1 min-w-[16px] h-4 px-1 rounded-full text-[9px] font-black bg-rose-500 text-white flex items-center justify-center shadow-sm">0</span>
                     </button>
 
-                    <button type="button" onclick="toggleAppTheme()" class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold flex items-center justify-center shrink-0 transition" title="Ubah Tema Terang/Gelap">🌗</button>
+                    <button type="button" onclick="toggleAppTheme()" class="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs font-bold flex items-center justify-center shrink-0 transition" title="Ubah Tema Terang/Gelap" aria-label="Ubah Tema">🌗</button>
 
-                    <div id="user-badge" class="hidden items-center gap-1.5 sm:gap-2 shrink-0">
-                        <div id="topbar-avatar" class="w-8 h-8 rounded-full bg-blue-600 text-white font-extrabold text-xs flex items-center justify-center shrink-0">GR</div>
-                        <div class="hidden xl:block text-left">
-                            <span id="user-display-name" class="block text-xs font-extrabold text-slate-900 dark:text-white leading-tight max-w-[135px] truncate">Guru</span>
-                            <span id="user-role-subtitle" class="block text-[10px] text-slate-500 dark:text-slate-400">Guru & Pembimbing</span>
+                    <div id="user-badge" class="hidden items-center gap-1.5 shrink-0 relative">
+                        <button type="button" id="btn-topbar-profile" onclick="toggleTopbarProfileMenu(event)" aria-haspopup="menu" aria-expanded="false" class="inline-flex items-center gap-2 p-1 sm:pr-2.5 rounded-full sm:rounded-xl bg-slate-50 dark:bg-slate-800/80 hover:bg-slate-100 dark:hover:bg-slate-800 border border-slate-200/80 dark:border-slate-700 transition shrink-0" title="Menu Akun & Pengaturan">
+                            <span id="topbar-avatar" class="w-8 h-8 rounded-full bg-blue-600 text-white font-extrabold text-xs flex items-center justify-center shrink-0">GR</span>
+                            <span class="hidden xl:block text-left min-w-0">
+                                <span id="user-display-name" class="block text-xs font-extrabold text-slate-900 dark:text-white leading-tight max-w-[135px] truncate">Guru</span>
+                                <span id="user-role-subtitle" class="block text-[10px] text-slate-500 dark:text-slate-400">Guru &amp; Pembimbing</span>
+                            </span>
+                            <i class="fa-solid fa-chevron-down text-[10px] text-slate-400 hidden sm:inline"></i>
+                        </button>
+
+                        <!-- MENU POPOVER AVATAR (AKSI SEKUNDER: PASSWORD & KELUAR) -->
+                        <div id="topbar-profile-menu" role="menu" class="hidden absolute right-0 top-full mt-2 w-56 rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-xl py-2 z-50">
+                            <div class="px-3.5 py-2 border-b border-slate-100 dark:border-slate-800">
+                                <div id="profile-menu-name" class="text-xs font-extrabold text-slate-900 dark:text-white truncate">Guru</div>
+                                <div id="profile-menu-role" class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Guru &amp; Pembimbing</div>
+                            </div>
+                            <div class="p-1.5 space-y-1">
+                                <button type="button" role="menuitem" onclick="openPasswordModal()" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-bold text-slate-700 dark:text-slate-200 hover:bg-slate-100 dark:hover:bg-slate-800 transition text-left">
+                                    <span>🔑</span>
+                                    <span>Ubah Password</span>
+                                </button>
+                                <button type="button" role="menuitem" onclick="logout()" class="w-full flex items-center gap-2.5 px-3 py-2.5 rounded-xl text-xs font-extrabold text-rose-600 dark:text-rose-400 hover:bg-rose-50 dark:hover:bg-rose-950/60 transition text-left">
+                                    <i class="fa-solid fa-right-from-bracket w-4 text-center"></i>
+                                    <span>Keluar</span>
+                                </button>
+                            </div>
                         </div>
-                        <button type="button" onclick="openPasswordModal()" class="w-8 h-8 sm:w-9 sm:h-9 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 text-xs flex items-center justify-center shrink-0 transition" title="Ubah Password">🔑</button>
-                        <button type="button" onclick="logout()" class="px-2.5 sm:px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/50 hover:bg-rose-100 dark:hover:bg-rose-900/60 text-rose-600 dark:text-rose-400 text-[11px] sm:text-xs font-extrabold border border-rose-200 dark:border-rose-900 shrink-0 whitespace-nowrap transition">Keluar</button>
                     </div>
                 </div>
             </header>
@@ -378,8 +405,8 @@
                 </div>
 
                 <!-- ==================== TAB 2: MATERI PEMBELAJARAN ==================== -->
-                <div id="gcontent-materi" class="hidden space-y-5">
-                    <div id="mat-form-card" class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+                <div id="gcontent-materi" class="hidden space-y-5 min-w-0 max-w-full">
+                    <div id="mat-form-card" class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4 min-w-0 max-w-full">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <div>
                                 <h3 id="mat-form-title" class="font-extrabold text-sm text-slate-900 dark:text-white">📘 Bagikan Materi / Modul Pembelajaran</h3>
@@ -437,62 +464,108 @@
                 </div>
 
                 <!-- ==================== TAB 3: TUGAS & PENILAIAN ==================== -->
-                <div id="gcontent-nilai" class="hidden space-y-5">
-                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                        <div class="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800"><span class="text-[11px] font-bold text-slate-500">Total Penilaian</span><div id="tgs-stat-total" class="text-xl font-extrabold mt-0.5">0</div></div>
-                        <div class="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800"><span class="text-[11px] font-bold text-slate-500">Terkumpul</span><div id="tgs-stat-submit" class="text-xl font-extrabold text-emerald-600 mt-0.5">0%</div></div>
-                        <div class="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800"><span class="text-[11px] font-bold text-slate-500">Belum Dinilai</span><div id="tgs-stat-ungraded" class="text-xl font-extrabold text-amber-600 mt-0.5">0</div></div>
-                        <div class="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800"><span class="text-[11px] font-bold text-slate-500">Rata-rata Skor</span><div id="tgs-stat-avg" class="text-xl font-extrabold text-blue-600 mt-0.5">0.0</div></div>
+                <div id="gcontent-nilai" class="hidden space-y-5 min-w-0 max-w-full">
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 min-w-0">
+                        <div class="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 min-w-0"><span class="text-[11px] font-bold text-slate-500">Total Penilaian</span><div id="tgs-stat-total" class="text-xl font-extrabold mt-0.5 tabular-nums">0</div></div>
+                        <div class="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 min-w-0"><span class="text-[11px] font-bold text-slate-500">Terkumpul</span><div id="tgs-stat-submit" class="text-xl font-extrabold text-emerald-600 mt-0.5 tabular-nums">0%</div></div>
+                        <div class="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 min-w-0"><span class="text-[11px] font-bold text-slate-500">Belum Dinilai</span><div id="tgs-stat-ungraded" class="text-xl font-extrabold text-amber-600 mt-0.5 tabular-nums">0</div></div>
+                        <div class="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 min-w-0">
+                            <span class="text-[11px] font-bold text-slate-500">Rata-rata Skor</span>
+                            <div id="tgs-stat-avg" class="text-xl font-extrabold text-blue-600 mt-0.5 tabular-nums">0.0</div>
+                            <span id="tgs-stat-avg-meta" class="block text-[10px] font-semibold text-slate-500 dark:text-slate-400 mt-0.5 truncate tabular-nums">Pilih penilaian</span>
+                        </div>
                     </div>
 
                     <!-- BUAT PENILAIAN BARU -->
-                    <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
+                    <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3 min-w-0 max-w-full">
                         <h3 class="font-extrabold text-sm">➕ Buat Tugas / Ujian Baru</h3>
-                        <form onsubmit="createAssessment(event)" class="space-y-3 text-xs">
-                            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3">
-                                <input type="text" id="ass-judul" required placeholder="Judul Tugas / Ujian..." class="border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl p-2.5">
-                                <select id="ass-kategori" class="border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl p-2.5 font-bold">
+                        <form onsubmit="createAssessment(event)" class="space-y-3 text-xs min-w-0">
+                            <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3 min-w-0">
+                                <input type="text" id="ass-judul" required placeholder="Judul Tugas / Ujian..." class="w-full min-w-0 border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl p-2.5">
+                                <select id="ass-kategori" class="w-full min-w-0 border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl p-2.5 font-bold">
                                     <option value="tugas">Kategori: Tugas</option>
                                     <option value="ujian_bab">Kategori: Ujian Akhir Bab</option>
                                     <option value="ujian_semester">Kategori: Ujian Semester</option>
                                 </select>
-                                <select id="ass-tipe" class="border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl p-2.5 font-bold">
+                                <select id="ass-tipe" class="w-full min-w-0 border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl p-2.5 font-bold">
                                     <option value="individu">Mode: Individu</option>
                                     <option value="kelompok">Mode: Kelompok</option>
                                 </select>
-                                <select id="ass-publik" class="border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl p-2.5 font-bold">
+                                <select id="ass-publik" class="w-full min-w-0 border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl p-2.5 font-bold">
                                     <option value="true">🌐 Tampil di LMS Siswa</option>
                                     <option value="false">🔒 Sembunyikan (Privat)</option>
                                 </select>
                             </div>
-                            <textarea id="ass-deskripsi" rows="2" placeholder="Instruksi pengerjaan tugas atau petunjuk soal (akan dibaca siswa)..." class="w-full border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl p-2.5"></textarea>
-                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end">
-                                <div>
+                            <textarea id="ass-deskripsi" rows="2" placeholder="Instruksi pengerjaan tugas atau petunjuk soal (akan dibaca siswa)..." class="w-full min-w-0 border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl p-2.5"></textarea>
+                            <div class="grid grid-cols-1 sm:grid-cols-3 gap-3 items-end min-w-0">
+                                <div class="min-w-0">
                                     <label class="block font-bold text-slate-600 dark:text-slate-300 mb-1">Batas Waktu / Deadline (Opsional)</label>
-                                    <input type="datetime-local" id="ass-deadline" class="w-full border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl p-2">
+                                    <input type="datetime-local" id="ass-deadline" class="w-full min-w-0 border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl p-2">
                                 </div>
-                                <div>
+                                <div class="min-w-0">
                                     <label class="block font-bold text-slate-600 dark:text-slate-300 mb-1">Lampiran File Soal / Panduan Guru (Opsional)</label>
-                                    <input type="file" id="ass-teacher-files" multiple class="w-full border dark:border-slate-700 rounded-xl p-1.5 bg-slate-50 dark:bg-slate-800">
+                                    <input type="file" id="ass-teacher-files" multiple class="w-full min-w-0 max-w-full border dark:border-slate-700 rounded-xl p-1.5 bg-slate-50 dark:bg-slate-800">
                                 </div>
-                                <div class="flex gap-2">
-                                    <input type="url" id="ass-link" placeholder="Link eksternal (opsional)..." class="w-full border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl p-2.5">
-                                    <button type="submit" id="btn-create-ass" class="bg-blue-600 hover:bg-blue-700 text-white font-extrabold rounded-xl px-4 py-2.5 shrink-0">+ Buat</button>
+                                <div class="flex flex-col sm:flex-row gap-2 min-w-0">
+                                    <input type="url" id="ass-link" placeholder="Link eksternal (opsional)..." class="w-full min-w-0 border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl p-2.5">
+                                    <button type="submit" id="btn-create-ass" class="w-full sm:w-auto min-h-[40px] bg-blue-600 hover:bg-blue-700 text-white font-extrabold rounded-xl px-4 py-2.5 shrink-0 whitespace-nowrap">+ Buat</button>
                                 </div>
                             </div>
                         </form>
                     </div>
 
                     <!-- PILIH & KELOLA NILAI -->
-                    <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
-                        <div class="flex flex-wrap items-center justify-between gap-2">
-                            <div class="flex items-center gap-2 flex-1 min-w-[240px]">
-                                <span class="text-xs font-bold text-slate-500">Pilih Penilaian:</span>
-                                <select id="active-assessment" onchange="loadAssessmentScores()" class="border border-slate-300 dark:border-slate-700 rounded-xl p-2 text-xs font-extrabold text-blue-900 dark:text-blue-200 bg-blue-50 dark:bg-blue-950/60 flex-1"></select>
+                    <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4 min-w-0 max-w-full">
+                        <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2.5 min-w-0">
+                            <div class="flex flex-col sm:flex-row sm:items-center gap-1.5 sm:gap-2 flex-1 min-w-0 w-full">
+                                <label for="active-assessment" class="text-xs font-bold text-slate-500 shrink-0">Pilih Penilaian:</label>
+                                <select id="active-assessment" onchange="loadAssessmentScores()" class="border border-slate-300 dark:border-slate-700 rounded-xl p-2.5 sm:p-2 text-xs font-extrabold text-blue-900 dark:text-blue-200 bg-blue-50 dark:bg-blue-950/60 w-full min-w-0 max-w-full truncate"></select>
                             </div>
-                            <button onclick="saveAssessmentScores()" class="px-4 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm">
-                                💾 Simpan Semua Nilai
+                            <button type="button" id="btn-save-scores" onclick="saveAssessmentScores()" class="w-full sm:w-auto min-h-[42px] sm:min-h-0 px-4 py-2.5 sm:py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-extrabold shadow-sm whitespace-nowrap shrink-0 inline-flex items-center justify-center gap-1.5">
+                                <span id="btn-save-scores-label">💾 Simpan Semua Nilai</span>
                             </button>
+                        </div>
+                        <div class="flex flex-wrap items-center justify-between gap-2 min-w-0 empty:hidden">
+                            <span id="scores-save-status" class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums"></span>
+                        </div>
+
+                        <!-- BANNER PEMULIHAN DRAF NILAI LOKAL -->
+                        <div id="scores-draft-restore-banner" class="hidden p-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 flex flex-wrap items-center justify-between gap-2 text-xs min-w-0">
+                            <span id="scores-draft-restore-info" class="font-semibold text-amber-900 dark:text-amber-200 min-w-0">Ditemukan cadangan lokal nilai yang belum tersimpan.</span>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <button type="button" onclick="restoreScoresDraft()" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-[11px] whitespace-nowrap">Pulihkan Draf</button>
+                                <button type="button" onclick="discardScoresDraft()" class="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 font-bold text-[11px] whitespace-nowrap">Abaikan</button>
+                            </div>
+                        </div>
+
+                        <!-- SAKELAR STATUS PENILAIAN: DRAFT VS FINAL -->
+                        <div id="grading-status-bar" class="hidden flex flex-wrap items-center justify-between gap-3 px-3.5 py-2.5 rounded-xl bg-slate-50 dark:bg-slate-800/60 border border-slate-200 dark:border-slate-700">
+                            <div class="flex flex-wrap items-center gap-3 min-w-0">
+                                <div class="inline-flex items-center gap-1 p-1 rounded-xl bg-slate-200/80 dark:bg-slate-950/70 border border-slate-200 dark:border-slate-800 shrink-0" role="group" aria-label="Status Perhitungan Penilaian">
+                                    <button type="button" id="btn-grading-draft" onclick="setAssessmentGradingStatus('draft')" aria-pressed="true" class="px-3.5 py-1.5 rounded-lg text-xs font-extrabold whitespace-nowrap shrink-0 transition-colors bg-white dark:bg-slate-900 text-amber-700 dark:text-amber-300 shadow-xs ring-1 ring-amber-200 dark:ring-amber-800/80">
+                                        Draft
+                                    </button>
+                                    <button type="button" id="btn-grading-final" onclick="setAssessmentGradingStatus('final')" aria-pressed="false" class="px-3.5 py-1.5 rounded-lg text-xs font-bold whitespace-nowrap shrink-0 transition-colors text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white">
+                                        Final
+                                    </button>
+                                </div>
+                                <p id="grading-status-hint" class="text-[11px] font-semibold text-slate-600 dark:text-slate-300">
+                                    Mode Draft · Nilai kosong diabaikan sementara dari perhitungan rata-rata &amp; nilai akhir.
+                                </p>
+                            </div>
+                        </div>
+
+                        <!-- PANDUAN SQL 1-BARIS JIKA KOLOM grading_status BELUM AKTIF DI SUPABASE -->
+                        <div id="grading-status-sql-banner" class="hidden p-3.5 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 text-xs space-y-2">
+                            <div class="flex flex-wrap items-center justify-between gap-2">
+                                <span class="font-extrabold text-amber-900 dark:text-amber-200">Aktivasi Kolom Status Draft/Final di Supabase</span>
+                                <div class="flex items-center gap-1.5">
+                                    <button type="button" onclick="copyGradingStatusSql()" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-[11px] whitespace-nowrap">Salin SQL</button>
+                                    <button type="button" onclick="dismissGradingStatusSqlBanner()" class="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 font-bold text-[11px]">Tutup</button>
+                                </div>
+                            </div>
+                            <p class="text-[11px] text-amber-800 dark:text-amber-300">Jalankan perintah berikut sekali di <b>Supabase → SQL Editor</b> untuk mengaktifkan penyimpanan status Draft/Final:</p>
+                            <pre class="p-2.5 rounded-lg bg-slate-900 text-emerald-300 text-[11px] font-mono overflow-x-auto select-all">ALTER TABLE public.assessments ADD COLUMN IF NOT EXISTS grading_status TEXT NOT NULL DEFAULT 'draft';</pre>
                         </div>
 
                         <!-- PANEL EDIT DETAIL & LAMPIRAN TUGAS -->
@@ -561,54 +634,69 @@
                 </div>
 
                 <!-- ==================== TAB 4: PRESENSI & KEHADIRAN ==================== -->
-                <div id="gcontent-absen" class="hidden space-y-5">
-                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                        <div class="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800"><span class="text-[11px] font-bold text-slate-500">Hadir Hari Ini</span><div id="prs-stat-rate" class="text-xl font-extrabold text-blue-600 mt-0.5">100%</div></div>
-                        <div class="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800"><span class="text-[11px] font-bold text-slate-500">Hadir (H)</span><div id="prs-stat-hadir" class="text-xl font-extrabold text-emerald-600 mt-0.5">0</div></div>
-                        <div class="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800"><span class="text-[11px] font-bold text-slate-500">Sakit / Izin</span><div id="prs-stat-sakitizin" class="text-xl font-extrabold text-amber-600 mt-0.5">0</div></div>
-                        <div class="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800"><span class="text-[11px] font-bold text-slate-500">Alpa (A)</span><div id="prs-stat-alpa" class="text-xl font-extrabold text-rose-600 mt-0.5">0</div></div>
+                <div id="gcontent-absen" class="hidden space-y-5 min-w-0 max-w-full">
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 min-w-0">
+                        <div class="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 min-w-0"><span class="text-[11px] font-bold text-slate-500">Hadir Hari Ini</span><div id="prs-stat-rate" class="text-xl font-extrabold text-blue-600 mt-0.5 tabular-nums">100%</div></div>
+                        <div class="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 min-w-0"><span class="text-[11px] font-bold text-slate-500">Hadir (H)</span><div id="prs-stat-hadir" class="text-xl font-extrabold text-emerald-600 mt-0.5 tabular-nums">0</div></div>
+                        <div class="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 min-w-0"><span class="text-[11px] font-bold text-slate-500">Sakit / Izin</span><div id="prs-stat-sakitizin" class="text-xl font-extrabold text-amber-600 mt-0.5 tabular-nums">0</div></div>
+                        <div class="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 min-w-0"><span class="text-[11px] font-bold text-slate-500">Alpa (A)</span><div id="prs-stat-alpa" class="text-xl font-extrabold text-rose-600 mt-0.5 tabular-nums">0</div></div>
                     </div>
 
                     <!-- PRESENSI CEPAT QR / TOKEN SESI -->
-                    <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3.5">
-                        <div class="flex flex-wrap items-center justify-between gap-2">
-                            <div>
+                    <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3.5 min-w-0 max-w-full">
+                        <div class="flex flex-wrap items-center justify-between gap-2 min-w-0">
+                            <div class="min-w-0">
                                 <h3 class="font-extrabold text-sm text-slate-900 dark:text-white">⚡ Presensi Cepat QR & Token Sesi</h3>
                                 <p class="text-[11px] text-slate-500 dark:text-slate-400">Buka sesi check-in berbatas waktu agar siswa dapat melakukan presensi mandiri dari LMS Siswa.</p>
                             </div>
-                            <div class="flex flex-wrap items-center gap-2">
-                                <select id="qr-session-duration" class="border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl px-2.5 py-1.5 text-xs font-bold">
+                            <div class="flex flex-wrap items-center gap-2 min-w-0">
+                                <select id="qr-session-duration" class="border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl px-2.5 py-2 sm:py-1.5 text-xs font-bold min-w-0">
                                     <option value="5">5 Menit</option>
                                     <option value="10" selected>10 Menit</option>
                                     <option value="15">15 Menit</option>
                                     <option value="30">30 Menit</option>
                                     <option value="60">60 Menit</option>
                                 </select>
-                                <button type="button" onclick="startGuruQrSession()" class="px-3.5 py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm">
+                                <button type="button" onclick="startGuruQrSession()" class="px-3.5 py-2 sm:py-1.5 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm whitespace-nowrap">
                                     ⚡ Buka Sesi QR / Token
                                 </button>
                             </div>
                         </div>
-                        <div id="guru-qr-session-panel" class="hidden"></div>
+                        <div id="guru-qr-session-panel" class="hidden min-w-0"></div>
                     </div>
 
-                    <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
-                        <div class="flex flex-wrap items-center justify-between gap-2">
-                            <div class="flex flex-wrap items-center gap-2">
-                                <input type="date" id="abs-date-picker" onchange="loadDailyAttendanceForDate()" class="border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl px-3 py-1.5 text-xs font-bold">
-                                <select id="abs-recorded-dates" onchange="selectRecordedDate(this.value)" class="border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl px-3 py-1.5 text-xs"></select>
+                    <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4 min-w-0 max-w-full">
+                        <div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 min-w-0">
+                            <div class="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
+                                <input type="date" id="abs-date-picker" onchange="loadDailyAttendanceForDate()" class="w-full sm:w-auto min-w-0 border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl px-3 py-2 sm:py-1.5 text-xs font-bold">
+                                <select id="abs-recorded-dates" onchange="selectRecordedDate(this.value)" class="w-full sm:w-auto min-w-0 max-w-full border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl px-3 py-2 sm:py-1.5 text-xs truncate"></select>
                             </div>
-                            <div class="flex flex-wrap gap-1.5">
-                                <button type="button" onclick="markAllPresentDaily()" class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold">✅ Hadir Semua</button>
-                                <button type="button" onclick="saveDailyAttendance()" class="px-4 py-1.5 rounded-xl bg-blue-600 text-white text-xs font-extrabold">💾 Simpan Presensi</button>
-                                <button type="button" onclick="exportDailyAttendanceExcel()" class="px-3 py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-bold">📥 Ekspor Matriks</button>
-                                <button type="button" onclick="deleteDailyAttendanceDate()" class="px-3 py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 text-xs font-bold">Hapus Tanggal</button>
+                            <div class="flex flex-wrap gap-1.5 min-w-0">
+                                <button type="button" onclick="markAllPresentDaily()" class="px-3 py-2 sm:py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 text-xs font-bold whitespace-nowrap">✅ Hadir Semua</button>
+                                <button type="button" id="btn-save-daily-att" onclick="saveDailyAttendance()" class="min-h-[40px] sm:min-h-0 px-4 py-2 sm:py-1.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold whitespace-nowrap shadow-sm">
+                                    <span id="btn-save-daily-att-label">💾 Simpan Presensi</span>
+                                </button>
+                                <button type="button" onclick="exportDailyAttendanceExcel()" class="px-3 py-2 sm:py-1.5 rounded-xl bg-emerald-50 dark:bg-emerald-950/60 text-emerald-700 dark:text-emerald-300 border border-emerald-200 dark:border-emerald-800 text-xs font-bold whitespace-nowrap">📥 Ekspor Matriks</button>
+                                <button type="button" onclick="deleteDailyAttendanceDate()" class="px-3 py-2 sm:py-1.5 rounded-xl bg-rose-50 dark:bg-rose-950/60 text-rose-600 text-xs font-bold whitespace-nowrap">Hapus Tanggal</button>
                             </div>
                         </div>
 
-                        <div id="abs-date-chips" class="flex flex-wrap gap-1.5"></div>
+                        <div class="flex flex-wrap items-center justify-between gap-2 min-w-0 empty:hidden">
+                            <span id="daily-att-save-status" class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums"></span>
+                        </div>
 
-                        <div class="overflow-x-auto">
+                        <!-- BANNER PEMULIHAN DRAF PRESENSI LOKAL -->
+                        <div id="daily-att-draft-restore-banner" class="hidden p-3 rounded-xl bg-amber-50 dark:bg-amber-950/50 border border-amber-200 dark:border-amber-800 flex flex-wrap items-center justify-between gap-2 text-xs min-w-0">
+                            <span id="daily-att-draft-restore-info" class="font-semibold text-amber-900 dark:text-amber-200 min-w-0">Ditemukan cadangan lokal presensi yang belum tersimpan.</span>
+                            <div class="flex items-center gap-1.5 shrink-0">
+                                <button type="button" onclick="restoreDailyAttDraft()" class="px-3 py-1.5 rounded-lg bg-amber-600 hover:bg-amber-700 text-white font-extrabold text-[11px] whitespace-nowrap">Pulihkan Draf</button>
+                                <button type="button" onclick="discardDailyAttDraft()" class="px-2.5 py-1.5 rounded-lg bg-white dark:bg-slate-800 border border-amber-300 dark:border-amber-700 text-amber-900 dark:text-amber-200 font-bold text-[11px] whitespace-nowrap">Abaikan</button>
+                            </div>
+                        </div>
+
+                        <div id="abs-date-chips" class="flex flex-wrap gap-1.5 min-w-0"></div>
+
+                        <div class="overflow-x-auto w-full max-w-full">
                             <table class="w-full text-xs text-left table-sticky-col-3">
                                 <thead class="bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 border-b dark:border-slate-800">
                                     <tr><th class="p-2.5 text-center w-10">No</th><th class="p-2.5">NISN</th><th class="p-2.5">Nama Siswa</th><th class="p-2.5 text-center">Status Kehadiran</th></tr>
@@ -618,16 +706,19 @@
                         </div>
                     </div>
 
-                    <details class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm">
+                    <details class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm min-w-0 max-w-full">
                         <summary class="font-extrabold text-xs cursor-pointer text-slate-700 dark:text-slate-200">⚙️ Input / Impor Rekap Kehadiran Manual (Jika Tidak Menggunakan Absen Harian)</summary>
-                        <div class="mt-4 space-y-3">
-                            <div class="flex flex-wrap gap-2 items-center text-xs">
-                                <button type="button" onclick="downloadTemplateAbsen()" class="px-3 py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold">Template Excel</button>
-                                <input type="file" id="excel-absen" accept=".xlsx,.xls" class="text-xs border dark:border-slate-700 rounded-xl p-1">
-                                <button type="button" onclick="importAbsenExcel()" class="px-3 py-1.5 rounded-xl bg-blue-600 text-white font-bold">Impor Excel</button>
-                                <button type="button" onclick="saveAttendanceManual()" class="px-4 py-1.5 rounded-xl bg-emerald-600 text-white font-extrabold ml-auto">Simpan Rekap Manual</button>
+                        <div class="mt-4 space-y-3 min-w-0">
+                            <div class="flex flex-wrap gap-2 items-center text-xs min-w-0">
+                                <button type="button" onclick="downloadTemplateAbsen()" class="px-3 py-2 sm:py-1.5 rounded-xl bg-slate-100 dark:bg-slate-800 font-bold whitespace-nowrap">Template Excel</button>
+                                <input type="file" id="excel-absen" accept=".xlsx,.xls" class="w-full sm:w-auto max-w-full min-w-0 text-xs border dark:border-slate-700 rounded-xl p-1">
+                                <button type="button" onclick="importAbsenExcel()" class="px-3 py-2 sm:py-1.5 rounded-xl bg-blue-600 text-white font-bold whitespace-nowrap">Impor Excel</button>
+                                <button type="button" id="btn-save-manual-att" onclick="saveAttendanceManual()" class="min-h-[40px] sm:min-h-0 px-4 py-2 sm:py-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-extrabold sm:ml-auto whitespace-nowrap">
+                                    <span id="btn-save-manual-att-label">Simpan Rekap Manual</span>
+                                </button>
                             </div>
-                            <div class="overflow-x-auto">
+                            <div class="empty:hidden"><span id="manual-att-save-status" class="text-[11px] font-semibold text-slate-500 dark:text-slate-400 tabular-nums"></span></div>
+                            <div class="overflow-x-auto w-full max-w-full">
                                 <table class="w-full text-xs text-left table-sticky-col-2">
                                     <thead class="bg-slate-50 dark:bg-slate-800/70 border-b dark:border-slate-800"><tr><th class="p-2">NISN</th><th class="p-2">Nama</th><th class="p-2 text-center">Hadir</th><th class="p-2 text-center">Sakit</th><th class="p-2 text-center">Izin</th><th class="p-2 text-center">Alpa</th><th class="p-2 text-center">Skor</th></tr></thead>
                                     <tbody id="absen-tbody" class="divide-y divide-slate-100 dark:divide-slate-800"></tbody>
@@ -638,8 +729,8 @@
                 </div>
 
                 <!-- ==================== TAB 5: PENGUMUMAN & DISKUSI ==================== -->
-                <div id="gcontent-pengumuman" class="hidden space-y-5">
-                    <div id="ann-form-card" class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
+                <div id="gcontent-pengumuman" class="hidden space-y-5 min-w-0 max-w-full">
+                    <div id="ann-form-card" class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3 min-w-0 max-w-full">
                         <div class="flex flex-wrap items-center justify-between gap-2">
                             <h3 id="ann-form-title" class="font-extrabold text-sm text-slate-900 dark:text-white">📢 Buat Pengumuman &amp; Forum Diskusi Kelas</h3>
                             <button type="button" id="btn-cancel-edit-ann-top" onclick="cancelEditAnnouncement()" class="hidden px-3 py-1.5 rounded-xl bg-amber-100 dark:bg-amber-950/60 text-amber-800 dark:text-amber-300 border border-amber-300 dark:border-amber-800 text-xs font-extrabold">
@@ -649,9 +740,9 @@
                         <div id="ann-edit-banner" class="hidden px-3.5 py-2.5 rounded-xl bg-amber-50 dark:bg-amber-950/40 border border-amber-200 dark:border-amber-800 text-xs text-amber-800 dark:text-amber-200">
                             <span id="ann-edit-banner-text" class="font-bold">✏️ Sedang mengedit pengumuman...</span>
                         </div>
-                        <form id="form-announcement" onsubmit="createAnnouncement(event)" class="space-y-3 text-xs">
-                            <input type="text" id="ann-judul" required placeholder="Judul pengumuman / topik diskusi..." class="w-full border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl p-2.5">
-                            <div>
+                        <form id="form-announcement" onsubmit="createAnnouncement(event)" class="space-y-3 text-xs min-w-0">
+                            <input type="text" id="ann-judul" required placeholder="Judul pengumuman / topik diskusi..." class="w-full min-w-0 border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl p-2.5">
+                            <div class="min-w-0">
                                 <label class="block font-bold text-slate-600 dark:text-slate-300 mb-1">Isi Pengumuman / Topik Diskusi (Bisa Format Teks &amp; Upload File Lampiran)</label>
                                 <div id="ann-isi-editor"></div>
                             </div>
@@ -663,21 +754,24 @@
                             </div>
                         </form>
                     </div>
-                    <div id="guru-announcements-list" class="space-y-4"></div>
+                    <div id="guru-announcements-list" class="space-y-4 min-w-0"></div>
                 </div>
 
                 <!-- ==================== TAB 6: NILAI AKHIR & RAPOR ==================== -->
-                <div id="gcontent-rekap" class="hidden space-y-5">
-                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
-                        <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm"><h3 class="font-extrabold text-xs mb-2">Rata-rata Per Komponen</h3><div class="h-44 relative"><canvas id="chartRekapComponents"></canvas></div></div>
-                        <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm"><h3 class="font-extrabold text-xs mb-2">Ketuntasan KKM</h3><div class="h-44 relative"><canvas id="chartRekapKKM"></canvas></div></div>
+                <div id="gcontent-rekap" class="hidden space-y-5 min-w-0 max-w-full">
+                    <div class="grid grid-cols-1 md:grid-cols-2 gap-4 min-w-0">
+                        <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm min-w-0"><h3 class="font-extrabold text-xs mb-2">Rata-rata Per Komponen</h3><div class="h-44 relative min-w-0"><canvas id="chartRekapComponents"></canvas></div></div>
+                        <div class="bg-white dark:bg-slate-900 p-4 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm min-w-0"><h3 class="font-extrabold text-xs mb-2">Ketuntasan KKM</h3><div class="h-44 relative min-w-0"><canvas id="chartRekapKKM"></canvas></div></div>
                     </div>
 
-                    <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
+                    <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4 min-w-0 max-w-full">
                         <div class="flex flex-wrap items-center justify-between gap-2 bg-blue-50/70 dark:bg-blue-950/50 p-3.5 rounded-xl border border-blue-200 dark:border-blue-800">
                             <div class="text-xs">
-                                <span class="text-slate-500 dark:text-slate-400">Status Nilai Akhir di LMS Siswa:</span>
-                                <span id="rekap-pub-label" class="ml-1 font-bold">🔒 Belum Dipublikasikan</span>
+                                <div>
+                                    <span class="text-slate-500 dark:text-slate-400">Status Nilai Akhir di LMS Siswa:</span>
+                                    <span id="rekap-pub-label" class="ml-1 font-bold">🔒 Belum Dipublikasikan</span>
+                                </div>
+                                <div id="rekap-grading-mode-summary" class="text-[11px] font-semibold text-slate-600 dark:text-slate-300 mt-1 tabular-nums"></div>
                             </div>
                             <div class="flex flex-wrap gap-1.5 text-xs">
                                 <button onclick="publishFinalGradesToLMS(true)" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold shadow-sm">🌐 Simpan & Publikasikan ke Siswa</button>
@@ -713,20 +807,20 @@
                 </div>
 
                 <!-- ==================== TAB 7: KELAS & SISWA ==================== -->
-                <div id="gcontent-kelas" class="hidden space-y-5">
+                <div id="gcontent-kelas" class="hidden space-y-5 min-w-0 max-w-full">
                     <div id="shared-class-lock-banner" class="hidden p-4 rounded-2xl bg-amber-50 dark:bg-amber-950/60 border border-amber-300 dark:border-amber-800 text-xs text-amber-900 dark:text-amber-200 flex items-start gap-3">
                         <span class="text-lg">🔒</span>
-                        <div>
+                        <div class="min-w-0">
                             <b class="block text-sm">Data Siswa Terkunci (Kelas Bersama Lintas Guru)</b>
                             <span id="shared-class-teachers-info"></span>
                         </div>
                     </div>
 
-                    <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
+                    <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3 min-w-0 max-w-full">
                         <h3 class="font-extrabold text-sm">🏫 Buat Kelas Baru</h3>
-                        <form onsubmit="createClass(event)" class="flex gap-2 text-xs max-w-md">
-                            <input type="text" id="new-class-name" required placeholder="Contoh: XI Unggul..." class="border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl p-2.5 flex-1">
-                            <button type="submit" class="px-4 py-2.5 rounded-xl bg-blue-600 text-white font-extrabold">+ Buat Kelas</button>
+                        <form onsubmit="createClass(event)" class="flex flex-col sm:flex-row gap-2 text-xs max-w-md min-w-0">
+                            <input type="text" id="new-class-name" required placeholder="Contoh: XI Unggul..." class="w-full min-w-0 border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl p-2.5 sm:flex-1">
+                            <button type="submit" class="w-full sm:w-auto px-4 py-2.5 rounded-xl bg-blue-600 text-white font-extrabold whitespace-nowrap shrink-0">+ Buat Kelas</button>
                         </form>
                     </div>
 
@@ -782,35 +876,35 @@
                 </div>
 
                 <!-- ==================== TAB 8: GURU WALI (PA 360°) ==================== -->
-                <div id="gcontent-wali" class="hidden space-y-5">
-                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-3">
-                        <div class="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800"><span class="text-[11px] font-bold text-slate-500">Total Binaan</span><div id="wali-stat-total" class="text-xl font-extrabold mt-0.5">0 Siswa</div></div>
-                        <div class="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-emerald-200 dark:border-emerald-900"><span class="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">Status Aman</span><div id="wali-stat-aman" class="text-xl font-extrabold text-emerald-600 mt-0.5">0 Siswa</div></div>
-                        <div class="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-amber-200 dark:border-amber-900"><span class="text-[11px] font-bold text-amber-700 dark:text-amber-400">Perlu Pantauan</span><div id="wali-stat-waspada" class="text-xl font-extrabold text-amber-600 mt-0.5">0 Siswa</div></div>
-                        <div class="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-rose-200 dark:border-rose-900"><span class="text-[11px] font-bold text-rose-700 dark:text-rose-400">Prioritas Kritis</span><div id="wali-stat-kritis" class="text-xl font-extrabold text-rose-600 mt-0.5">0 Siswa</div></div>
+                <div id="gcontent-wali" class="hidden space-y-5 min-w-0 max-w-full">
+                    <div class="grid grid-cols-2 sm:grid-cols-4 gap-2.5 sm:gap-3 min-w-0">
+                        <div class="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-slate-200 dark:border-slate-800 min-w-0"><span class="text-[11px] font-bold text-slate-500">Total Binaan</span><div id="wali-stat-total" class="text-xl font-extrabold mt-0.5 tabular-nums">0 Siswa</div></div>
+                        <div class="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-emerald-200 dark:border-emerald-900 min-w-0"><span class="text-[11px] font-bold text-emerald-700 dark:text-emerald-400">Status Aman</span><div id="wali-stat-aman" class="text-xl font-extrabold text-emerald-600 mt-0.5 tabular-nums">0 Siswa</div></div>
+                        <div class="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-amber-200 dark:border-amber-900 min-w-0"><span class="text-[11px] font-bold text-amber-700 dark:text-amber-400">Perlu Pantauan</span><div id="wali-stat-waspada" class="text-xl font-extrabold text-amber-600 mt-0.5 tabular-nums">0 Siswa</div></div>
+                        <div class="bg-white dark:bg-slate-900 p-3.5 rounded-2xl border border-rose-200 dark:border-rose-900 min-w-0"><span class="text-[11px] font-bold text-rose-700 dark:text-rose-400">Prioritas Kritis</span><div id="wali-stat-kritis" class="text-xl font-extrabold text-rose-600 mt-0.5 tabular-nums">0 Siswa</div></div>
                     </div>
 
-                    <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4">
-                        <div class="flex flex-wrap items-center justify-between gap-2">
-                            <div class="flex flex-wrap items-center gap-2">
-                                <input type="text" id="wali-search-input" oninput="renderGuruWaliRows()" placeholder="Cari siswa binaan..." class="border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl px-3 py-1.5 text-xs">
-                                <select id="wali-filter-ews" onchange="renderGuruWaliRows()" class="border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl px-3 py-1.5 text-xs font-bold">
+                    <div class="bg-white dark:bg-slate-900 p-4 sm:p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-4 min-w-0 max-w-full">
+                        <div class="flex flex-col sm:flex-row sm:flex-wrap sm:items-center justify-between gap-2.5 min-w-0">
+                            <div class="grid grid-cols-1 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
+                                <input type="text" id="wali-search-input" oninput="renderGuruWaliRows()" placeholder="Cari siswa binaan..." class="w-full sm:w-auto min-w-0 border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl px-3 py-2 sm:py-1.5 text-xs">
+                                <select id="wali-filter-ews" onchange="renderGuruWaliRows()" class="w-full sm:w-auto min-w-0 max-w-full border dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl px-3 py-2 sm:py-1.5 text-xs font-bold">
                                     <option value="all">Semua Status EWS</option>
                                     <option value="kritis">🔴 Prioritas Kritis</option>
                                     <option value="waspada">🟡 Perlu Pantauan</option>
                                     <option value="aman">🟢 Aman</option>
                                 </select>
                             </div>
-                            <div class="flex flex-wrap gap-2 text-xs">
-                                <button onclick="openManageBinaanModal()" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold shadow-sm">+ Kelola Siswa Binaan</button>
-                                <button type="button" id="btn-export-wali-pdf" onclick="exportWaliOverviewPDF()" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold shadow-sm inline-flex items-center gap-1.5">
+                            <div class="flex flex-wrap gap-2 text-xs min-w-0">
+                                <button onclick="openManageBinaanModal()" class="px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white font-extrabold shadow-sm whitespace-nowrap">+ Kelola Siswa Binaan</button>
+                                <button type="button" id="btn-export-wali-pdf" onclick="exportWaliOverviewPDF()" class="px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white font-extrabold shadow-sm inline-flex items-center gap-1.5 whitespace-nowrap">
                                     <i class="fa-solid fa-file-pdf"></i><span>Cetak Ringkasan PDF</span>
                                 </button>
-                                <button onclick="exportWaliBinaanExcel()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-sm">📥 Ekspor Excel</button>
+                                <button onclick="exportWaliBinaanExcel()" class="px-3.5 py-2 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white font-bold shadow-sm whitespace-nowrap">📥 Ekspor Excel</button>
                             </div>
                         </div>
 
-                        <div class="overflow-x-auto">
+                        <div class="overflow-x-auto w-full max-w-full">
                             <table class="w-full text-xs text-left table-sticky-col-2">
                                 <thead class="bg-slate-50 dark:bg-slate-800/70 text-slate-600 dark:text-slate-300 border-b dark:border-slate-800">
                                     <tr>
@@ -831,7 +925,7 @@
                 </div>
 
                 <!-- ==================== TAB 9: PENGATURAN BOBOT, DRIVE & AI GEMINI ==================== -->
-                <div id="gcontent-bobot" class="hidden space-y-5 max-w-3xl">
+                <div id="gcontent-bobot" class="hidden space-y-5 max-w-3xl min-w-0 w-full">
 
                     <!-- KARTU 1: GOOGLE DRIVE -->
                     <div class="bg-white dark:bg-slate-900 p-5 rounded-2xl border border-slate-200 dark:border-slate-800 shadow-sm space-y-3">
@@ -1569,15 +1663,15 @@
     </div>
 
     <script defer src="config.js?v=9.0"></script>
-    <script defer src="js/auth-session.js?v=1.1"></script>
+    <script defer src="js/auth-session.js?v=1.2"></script>
     <script defer src="js/rich-editor.js?v=10.2"></script>
     <script defer src="js/task-chat.js?v=10.5"></script>
-    <script defer src="js/guru-core.js?v=10.6"></script>
-    <script defer src="js/guru-dashboard-pdf.js?v=10.1"></script>
-    <script defer src="js/guru-kelas-penilaian.js?v=10.4"></script>
+    <script defer src="js/guru-core.js?v=10.7"></script>
+    <script defer src="js/guru-dashboard-pdf.js?v=10.2"></script>
+    <script defer src="js/guru-kelas-penilaian.js?v=10.6"></script>
     <script defer src="js/guru-quiz.js?v=1.0"></script>
-    <script defer src="js/guru-wali.js?v=10.4"></script>
-    <script defer src="js/guru-integrations-chat.js?v=10.5"></script>
+    <script defer src="js/guru-wali.js?v=10.5"></script>
+    <script defer src="js/guru-integrations-chat.js?v=10.6"></script>
     <script defer src="/pwa.js?v=1.0"></script>
 </body>
 </html>

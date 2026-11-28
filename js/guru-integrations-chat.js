@@ -437,7 +437,7 @@ async function fetchGuruAiExtraCrossData() {
             ? db.from('students').select('id, class_id, nisn, nama').in('class_id', otherClassIds).order('nama')
             : Promise.resolve({ data: [] }),
         otherClassIds.length
-            ? db.from('assessments').select('id, class_id, mapel, periode, judul, kategori, deadline').in('class_id', otherClassIds)
+            ? db.from('assessments').select('*').in('class_id', otherClassIds)
             : Promise.resolve({ data: [] }),
         otherClassIds.length
             ? db.from('attendance_logs').select('class_id, student_id, mapel, periode, tanggal, status').in('class_id', otherClassIds)
@@ -466,7 +466,7 @@ async function fetchGuruAiExtraCrossData() {
             ? db.from('app_users').select('id, nama_lengkap')
             : Promise.resolve({ data: [] }),
         binaanIds.length
-            ? db.from('assessments').select('id, class_id, mapel, periode, judul, kategori, deadline')
+            ? db.from('assessments').select('*')
             : Promise.resolve({ data: [] }),
         binaanIds.length
             ? db.from('scores').select('assessment_id, student_id, nilai, status_kumpul, status_pengajuan').in('student_id', binaanIds)
@@ -518,6 +518,9 @@ async function fetchGuruAiExtraCrossData() {
                     stuSum += val;
                     stuGraded++;
                     scoreSum += val;
+                    scoreCount++;
+                } else if (typeof isAssessmentFinal === 'function' && isAssessmentFinal(ass)) {
+                    stuGraded++;
                     scoreCount++;
                 }
             });
@@ -602,6 +605,11 @@ async function fetchGuruAiExtraCrossData() {
                     if (cat === 'ujian_bab') { sumBab += val; cBab++; }
                     else if (cat === 'ujian_semester') { sumSmt += val; cSmt++; }
                     else { sumTgs += val; cTgs++; }
+                } else if (typeof isAssessmentFinal === 'function' && isAssessmentFinal(as)) {
+                    const cat = normalizeKategori(as.kategori);
+                    if (cat === 'ujian_bab') { cBab++; }
+                    else if (cat === 'ujian_semester') { cSmt++; }
+                    else { cTgs++; }
                 }
             });
 
@@ -758,11 +766,13 @@ async function buildComprehensiveGuruAiContext(userPrompt = '') {
     const daftarPenilaianLengkap = assessmentsCache.map(a => {
         const quizData = typeof parseQuizDataSafe === 'function' ? parseQuizDataSafe(a.quiz_data) : null;
         const isQuiz = Boolean(quizData && Array.isArray(quizData.questions) && quizData.questions.length > 0);
+        const isFinalAss = typeof isAssessmentFinal === 'function' && isAssessmentFinal(a);
         const siswaBelumKumpul = [];
         const siswaPending = [];
         const siswaPerluRevisi = [];
         const siswaEsaiBelumDinilai = [];
         const gradedVals = [];
+        let emptyScoreCount = 0;
         let submittedCount = 0;
 
         studentsCache.forEach(s => {
@@ -781,6 +791,8 @@ async function buildComprehensiveGuruAiContext(userPrompt = '') {
 
             if (hasFilledScore(sc)) {
                 gradedVals.push(Number(sc.nilai));
+            } else {
+                emptyScoreCount++;
             }
             if (isQuiz && sc?.quiz_answers && typeof parseQuizDataSafe === 'function' && typeof getQuizPendingEssayCount === 'function') {
                 const attempt = parseQuizDataSafe(sc.quiz_answers);
@@ -792,12 +804,17 @@ async function buildComprehensiveGuruAiContext(userPrompt = '') {
             }
         });
 
-        const avgScore = gradedVals.length
-            ? Number((gradedVals.reduce((acc, v) => acc + v, 0) / gradedVals.length).toFixed(1))
-            : null;
+        const sumVals = gradedVals.reduce((acc, v) => acc + v, 0);
+        const avgScore = isFinalAss
+            ? (studentsCache.length ? Number((sumVals / studentsCache.length).toFixed(1)) : null)
+            : (gradedVals.length ? Number((sumVals / gradedVals.length).toFixed(1)) : null);
+        const minScore = isFinalAss
+            ? (studentsCache.length ? (emptyScoreCount > 0 ? 0 : (gradedVals.length ? Math.min(...gradedVals) : null)) : null)
+            : (gradedVals.length ? Math.min(...gradedVals) : null);
 
         return {
             judul: a.judul,
+            statusPenilaian: isFinalAss ? 'Final' : 'Draft',
             kategori: getKategoriLabel(a.kategori),
             tipeKerja: a.tipe_kerja === 'kelompok' ? 'kelompok' : 'individu',
             jenis: isQuiz ? 'kuis_online' : 'tugas_biasa',
@@ -809,8 +826,8 @@ async function buildComprehensiveGuruAiContext(userPrompt = '') {
             perluRevisi: siswaPerluRevisi.length,
             esaiBelumDinilai: siswaEsaiBelumDinilai.length,
             rataRataNilai: avgScore,
-            nilaiTertinggi: gradedVals.length ? Math.max(...gradedVals) : null,
-            nilaiTerendah: gradedVals.length ? Math.min(...gradedVals) : null,
+            nilaiTertinggi: gradedVals.length ? Math.max(...gradedVals) : (isFinalAss && studentsCache.length ? 0 : null),
+            nilaiTerendah: minScore,
             siswaBelumKumpul,
             ...(siswaPending.length ? { siswaPending } : {}),
             ...(siswaPerluRevisi.length ? { siswaPerluRevisi } : {}),

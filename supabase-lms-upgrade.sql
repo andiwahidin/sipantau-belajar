@@ -7,9 +7,12 @@
 -- 1. Aktifkan ekstensi enkripsi bcrypt (pgcrypto)
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 
--- 2. Pastikan kolom JSONB Kuis Online tersedia pada tabel assessments & scores
+-- 2. Pastikan kolom JSONB Kuis Online & status penilaian Draft/Final tersedia pada tabel assessments & scores
 ALTER TABLE public.assessments
     ADD COLUMN IF NOT EXISTS quiz_data JSONB;
+
+ALTER TABLE public.assessments
+    ADD COLUMN IF NOT EXISTS grading_status TEXT NOT NULL DEFAULT 'draft';
 
 ALTER TABLE public.scores
     ADD COLUMN IF NOT EXISTS quiz_answers JSONB;

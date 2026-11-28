@@ -18,6 +18,14 @@ function hasFilledScore(sc) {
     return sc && sc.nilai !== null && sc.nilai !== undefined && String(sc.nilai).trim() !== '';
 }
 
+function getAssessmentGradingStatus(ass) {
+    return String(ass?.grading_status || 'draft').toLowerCase() === 'final' ? 'final' : 'draft';
+}
+
+function isAssessmentFinal(ass) {
+    return getAssessmentGradingStatus(ass) === 'final';
+}
+
 function computeStudentMetrics(studentId) {
     const amp = getActiveAmpuan() || { kkm: 75, w_absen: 10, w_tugas: 30, w_bab: 30, w_uas: 30, p_hadir: 100, p_sakit: 80, p_izin: 80, p_alpa: 0 };
 
@@ -42,15 +50,18 @@ function computeStudentMetrics(studentId) {
     const calcCatAvg = (targetNorm) => {
         const list = assessmentsCache.filter(as => normalizeKategori(as.kategori) === targetNorm);
         let sum = 0;
-        let gradedCount = 0;
+        let counted = 0;
         list.forEach(as => {
             const sc = scoresCache.find(x => Number(x.assessment_id) === Number(as.id) && Number(x.student_id) === Number(studentId));
             if (hasFilledScore(sc)) {
                 sum += Number(sc.nilai);
-                gradedCount++;
+                counted++;
+            } else if (isAssessmentFinal(as)) {
+                sum += 0;
+                counted++;
             }
         });
-        return { avg: gradedCount > 0 ? (sum / gradedCount) : 0, hasData: gradedCount > 0 };
+        return { avg: counted > 0 ? (sum / counted) : 0, hasData: counted > 0 };
     };
 
     const resTugas = calcCatAvg('tugas');
@@ -923,12 +934,14 @@ async function exportDashboardSummaryPDF() {
                     Number(sc.assessment_id) === Number(a.id) && (sc.status_kumpul === true || sc.status_pengajuan === 'approved')
                 ).length;
                 const pct = totalClassStu > 0 ? Math.round((doneCount / totalClassStu) * 100) : 0;
+                const isFinalAss = isAssessmentFinal(a);
                 const gradedScores = scoresCache
                     .filter(sc => Number(sc.assessment_id) === Number(a.id) && hasFilledScore(sc))
                     .map(sc => Number(sc.nilai));
-                const avgAss = gradedScores.length
-                    ? (gradedScores.reduce((acc, v) => acc + v, 0) / gradedScores.length).toFixed(1)
-                    : '-';
+                const sumScores = gradedScores.reduce((acc, v) => acc + v, 0);
+                const avgAss = isFinalAss
+                    ? (totalClassStu > 0 ? (sumScores / totalClassStu).toFixed(1) : '-')
+                    : (gradedScores.length ? (sumScores / gradedScores.length).toFixed(1) : '-');
                 const dlText = a.deadline
                     ? new Date(a.deadline).toLocaleDateString('id-ID', { day: 'numeric', month: 'short', year: 'numeric' })
                     : 'Tanpa tenggat';
@@ -937,7 +950,7 @@ async function exportDashboardSummaryPDF() {
                     pct,
                     row: [
                         idx + 1,
-                        pdfSanitizeText(a.judul || '-'),
+                        pdfSanitizeText(`${a.judul || '-'} [${isFinalAss ? 'Final' : 'Draft'}]`),
                         pdfSanitizeText(getKategoriLabel(a.kategori)),
                         dlText,
                         `${doneCount}/${totalClassStu}`,

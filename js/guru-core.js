@@ -328,15 +328,53 @@ function setupTopbarUser() {
         badge.classList.add('flex');
     }
     const fullName = currentUser.nama_lengkap || currentUser.username || 'Guru';
+    const roleLabel = currentUser.role === 'admin' ? 'Administrator' : 'Guru & Pembimbing';
     const initials = fullName.split(' ').map(w => w[0]).slice(0, 2).join('').toUpperCase();
-    document.getElementById('topbar-avatar').innerText = initials;
-    document.getElementById('user-display-name').innerText = fullName;
-    document.getElementById('user-role-subtitle').innerText = currentUser.role === 'admin' ? 'Administrator' : 'Guru & Pembimbing';
+    const av = document.getElementById('topbar-avatar');
+    const nm = document.getElementById('user-display-name');
+    const rl = document.getElementById('user-role-subtitle');
+    const pmNm = document.getElementById('profile-menu-name');
+    const pmRl = document.getElementById('profile-menu-role');
+    if (av) av.innerText = initials;
+    if (nm) nm.innerText = fullName;
+    if (rl) rl.innerText = roleLabel;
+    if (pmNm) pmNm.innerText = fullName;
+    if (pmRl) pmRl.innerText = roleLabel;
+    closeTopbarProfileMenu();
     updateGDriveConnectionUI();
     updateGeminiKeyUI();
 }
 
+function toggleTopbarProfileMenu(ev) {
+    if (ev) ev.stopPropagation();
+    const menu = document.getElementById('topbar-profile-menu');
+    const btn = document.getElementById('btn-topbar-profile');
+    if (!menu) return;
+    const isHidden = menu.classList.contains('hidden');
+    menu.classList.toggle('hidden', !isHidden);
+    if (btn) btn.setAttribute('aria-expanded', String(isHidden));
+}
+
+function closeTopbarProfileMenu() {
+    const menu = document.getElementById('topbar-profile-menu');
+    const btn = document.getElementById('btn-topbar-profile');
+    if (menu) menu.classList.add('hidden');
+    if (btn) btn.setAttribute('aria-expanded', 'false');
+}
+
+document.addEventListener('click', (ev) => {
+    const badge = document.getElementById('user-badge');
+    const menu = document.getElementById('topbar-profile-menu');
+    if (!menu || menu.classList.contains('hidden')) return;
+    if (badge && !badge.contains(ev.target)) closeTopbarProfileMenu();
+});
+
+document.addEventListener('keydown', (ev) => {
+    if (ev.key === 'Escape') closeTopbarProfileMenu();
+});
+
 function logout() {
+    closeTopbarProfileMenu();
     if (guruRealtimeChannel && typeof db.removeChannel === 'function') {
         db.removeChannel(guruRealtimeChannel);
         guruRealtimeChannel = null;
@@ -359,7 +397,7 @@ function logout() {
     showSection('view-login');
 }
 
-function openPasswordModal() { document.getElementById('modal-password').classList.remove('hidden'); }
+function openPasswordModal() { closeTopbarProfileMenu(); document.getElementById('modal-password').classList.remove('hidden'); }
 function closePasswordModal() { document.getElementById('modal-password').classList.add('hidden'); }
 
 async function handleChangePassword(e) {

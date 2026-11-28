@@ -5,9 +5,10 @@
 
 window.lmsAuthRpcAvailable = null; // null = belum dicek, true = aktif, false = belum dipasang
 
-const LMS_UPGRADE_SQL = `-- PANTAU BELAJAR: Keamanan Password (bcrypt RPC) + Kuis Online (PG/Isian/Esai)
+const LMS_UPGRADE_SQL = `-- PANTAU BELAJAR: Keamanan Password (bcrypt RPC), Kuis Online & Status Penilaian Draft/Final
 CREATE EXTENSION IF NOT EXISTS pgcrypto;
 ALTER TABLE public.assessments ADD COLUMN IF NOT EXISTS quiz_data JSONB;
+ALTER TABLE public.assessments ADD COLUMN IF NOT EXISTS grading_status TEXT NOT NULL DEFAULT 'draft';
 ALTER TABLE public.scores ADD COLUMN IF NOT EXISTS quiz_answers JSONB;
 
 CREATE OR REPLACE FUNCTION public.verify_user_login(p_username TEXT, p_password TEXT)

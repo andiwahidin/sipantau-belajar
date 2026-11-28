@@ -92,15 +92,18 @@ function computeAllWaliStudentMetrics() {
             const calcCat = (catKey) => {
                 const list = mapelAss.filter(as => normalizeKategori(as.kategori) === catKey);
                 let tot = 0;
-                let countGraded = 0;
+                let counted = 0;
                 list.forEach(as => {
                     const sc = stuScores.find(x => Number(x.assessment_id) === Number(as.id));
                     if (hasFilledScore(sc)) {
                         tot += Number(sc.nilai);
-                        countGraded++;
+                        counted++;
+                    } else if (typeof isAssessmentFinal === 'function' ? isAssessmentFinal(as) : String(as.grading_status || 'draft').toLowerCase() === 'final') {
+                        tot += 0;
+                        counted++;
                     }
                 });
-                return { avg: countGraded > 0 ? (tot / countGraded) : 0, hasData: countGraded > 0 };
+                return { avg: counted > 0 ? (tot / counted) : 0, hasData: counted > 0 };
             };
 
             const resTgs = calcCat('tugas');

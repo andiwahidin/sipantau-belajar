@@ -33,6 +33,12 @@ html,
 body {
     max-width: 100%;
     overflow-x: hidden;
+    overflow-x: clip;
+}
+
+select,
+input[type="file"] {
+    max-width: 100%;
 }
 
 body {
