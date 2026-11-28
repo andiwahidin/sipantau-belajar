@@ -19,7 +19,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" />
-    <link rel="stylesheet" href="tailwind.css?v=1.8">
+    <link rel="stylesheet" href="tailwind.css?v=1.9">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="style.css?v=10.1">
     <script>
@@ -234,38 +234,38 @@
                         </button>
 
                         <!-- PANEL PUSAT NOTIFIKASI TUGAS -->
-                        <div id="teacher-notif-panel" role="dialog" aria-label="Pusat Notifikasi Tugas" class="hidden fixed inset-x-2.5 top-[58px] max-h-[72vh] sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[410px] sm:max-h-[78vh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl z-50 overflow-hidden">
-                            <div class="px-4 py-3 border-b border-slate-100 dark:border-slate-800 flex items-center justify-between gap-2 shrink-0">
-                                <div class="min-w-0">
-                                    <h3 class="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white leading-tight">Notifikasi Pengumpulan &amp; Nilai</h3>
+                        <div id="teacher-notif-panel" role="dialog" aria-label="Pusat Notifikasi Tugas" class="hidden fixed inset-x-2.5 top-[58px] max-h-[calc(100dvh-136px)] w-auto sm:absolute sm:inset-auto sm:right-0 sm:top-full sm:mt-2 sm:w-[410px] sm:max-w-[calc(100vw-2rem)] sm:max-h-[78vh] flex flex-col rounded-2xl bg-white dark:bg-slate-900 border border-slate-200 dark:border-slate-800 shadow-2xl z-[95] overflow-hidden">
+                            <div class="px-3 py-2.5 sm:px-4 sm:py-3 border-b border-slate-100 dark:border-slate-800 flex flex-wrap sm:flex-nowrap items-center justify-between gap-2 shrink-0 min-w-0">
+                                <div class="min-w-0 flex-1">
+                                    <h3 class="text-xs sm:text-sm font-extrabold text-slate-900 dark:text-white leading-tight truncate">Notifikasi Pengumpulan &amp; Nilai</h3>
                                     <p id="teacher-notif-summary" class="text-[11px] text-slate-500 dark:text-slate-400 tabular-nums truncate">Memuat lintas kelas...</p>
                                 </div>
                                 <div class="flex items-center gap-1.5 shrink-0">
-                                    <button type="button" id="btn-browser-notif-toggle" onclick="toggleBrowserNotifPref()" class="px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[11px] font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap transition" title="Aktifkan/nonaktifkan notifikasi browser saat tab di latar belakang">
+                                    <button type="button" id="btn-browser-notif-toggle" onclick="toggleBrowserNotifPref()" class="px-2 sm:px-2.5 py-1.5 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-[10.5px] sm:text-[11px] font-bold text-slate-700 dark:text-slate-200 whitespace-nowrap transition" title="Aktifkan/nonaktifkan notifikasi browser saat tab di latar belakang">
                                         Notif Browser: Mati
                                     </button>
-                                    <button type="button" onclick="refreshTeacherSubmissionInbox(true)" class="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center text-xs transition" title="Segarkan daftar notifikasi" aria-label="Segarkan Notifikasi">
+                                    <button type="button" onclick="refreshTeacherSubmissionInbox(true)" class="w-8 h-8 rounded-lg border border-slate-200 dark:border-slate-700 bg-slate-50 dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center text-xs shrink-0 transition" title="Segarkan daftar notifikasi" aria-label="Segarkan Notifikasi">
                                         <i class="fa-solid fa-rotate-right"></i>
                                     </button>
                                 </div>
                             </div>
 
-                            <div class="px-3.5 py-2.5 border-b border-slate-100 dark:border-slate-800 space-y-2 shrink-0 bg-slate-50/70 dark:bg-slate-950/40">
-                                <div class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/90" role="tablist" aria-label="Filter Notifikasi">
-                                    <button type="button" id="notif-tab-all" onclick="setTeacherNotifFilter('all')" class="px-2 py-1.5 rounded-lg text-[11px] font-extrabold bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs whitespace-nowrap transition tabular-nums">Semua (0)</button>
-                                    <button type="button" id="notif-tab-pending" onclick="setTeacherNotifFilter('pending')" class="px-2 py-1.5 rounded-lg text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap transition tabular-nums">Baru (0)</button>
-                                    <button type="button" id="notif-tab-ungraded" onclick="setTeacherNotifFilter('ungraded')" class="px-2 py-1.5 rounded-lg text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap transition tabular-nums">Belum Nilai (0)</button>
+                            <div class="px-3 py-2 sm:px-3.5 sm:py-2.5 border-b border-slate-100 dark:border-slate-800 space-y-2 shrink-0 bg-slate-50/70 dark:bg-slate-950/40 min-w-0">
+                                <div class="grid grid-cols-3 gap-1 p-1 rounded-xl bg-slate-200/70 dark:bg-slate-800/90 min-w-0" role="tablist" aria-label="Filter Notifikasi">
+                                    <button type="button" id="notif-tab-all" onclick="setTeacherNotifFilter('all')" class="min-w-0 px-1.5 sm:px-2 py-1.5 rounded-lg text-[10.5px] sm:text-[11px] font-extrabold bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs truncate transition tabular-nums">Semua (0)</button>
+                                    <button type="button" id="notif-tab-pending" onclick="setTeacherNotifFilter('pending')" class="min-w-0 px-1.5 sm:px-2 py-1.5 rounded-lg text-[10.5px] sm:text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white truncate transition tabular-nums">Baru (0)</button>
+                                    <button type="button" id="notif-tab-ungraded" onclick="setTeacherNotifFilter('ungraded')" class="min-w-0 px-1.5 sm:px-2 py-1.5 rounded-lg text-[10.5px] sm:text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white truncate transition tabular-nums">Belum Nilai (0)</button>
                                 </div>
-                                <select id="notif-class-filter" onchange="setTeacherNotifClassFilter(this.value)" class="hidden w-full border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 rounded-xl px-2.5 py-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200 outline-none">
+                                <select id="notif-class-filter" onchange="setTeacherNotifClassFilter(this.value)" class="hidden w-full min-w-0 border border-slate-200 dark:border-slate-700 bg-white dark:bg-slate-900 rounded-xl px-2.5 py-1.5 text-[11px] font-bold text-slate-700 dark:text-slate-200 outline-none truncate">
                                     <option value="all">Semua Kelas &amp; Mapel Diampu</option>
                                 </select>
                             </div>
 
-                            <div id="teacher-notif-list" class="flex-1 overflow-y-auto divide-y divide-slate-100 dark:divide-slate-800"></div>
+                            <div id="teacher-notif-list" class="flex-1 overflow-y-auto overflow-x-hidden divide-y divide-slate-100 dark:divide-slate-800 min-w-0"></div>
 
-                            <div class="px-4 py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 flex items-center justify-between gap-2 text-[11px] shrink-0">
-                                <span id="teacher-notif-updated" class="text-slate-500 dark:text-slate-400 tabular-nums">Sinkron otomatis aktif</span>
-                                <button type="button" onclick="markTeacherNotifSeen()" class="font-extrabold text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap">Tandai sudah dilihat</button>
+                            <div class="px-3 py-2 sm:px-4 sm:py-2.5 border-t border-slate-100 dark:border-slate-800 bg-slate-50/70 dark:bg-slate-950/40 flex items-center justify-between gap-2 text-[11px] shrink-0 min-w-0">
+                                <span id="teacher-notif-updated" class="text-slate-500 dark:text-slate-400 tabular-nums truncate">Sinkron otomatis aktif</span>
+                                <button type="button" onclick="markTeacherNotifSeen()" class="font-extrabold text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap shrink-0">Tandai sudah dilihat</button>
                             </div>
                         </div>
                     </div>
@@ -370,18 +370,18 @@
                             </h2>
                             <p class="text-[11px] text-slate-500 dark:text-slate-400">Statistik kehadiran, ketuntasan tugas, grafik visual, dan capaian siswa.</p>
                         </div>
-                        <div class="flex flex-wrap items-center gap-2 shrink-0">
-                            <button type="button" id="btn-open-guru-chat" onclick="toggleGuruAiChat(true)" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm transition shrink-0">
-                                <i class="fa-solid fa-wand-magic-sparkles"></i>
-                                <span>Tanya Asisten AI</span>
+                        <div class="grid grid-cols-2 sm:flex sm:flex-wrap items-center gap-2 w-full sm:w-auto min-w-0">
+                            <button type="button" id="btn-open-guru-chat" onclick="toggleGuruAiChat(true)" class="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-[11px] sm:text-xs font-extrabold shadow-sm transition min-w-0">
+                                <i class="fa-solid fa-wand-magic-sparkles shrink-0"></i>
+                                <span class="truncate">Tanya Asisten AI</span>
                             </button>
-                            <button type="button" id="btn-open-student-pdf-studio" onclick="openStudentPdfStudio()" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm transition shrink-0">
-                                <i class="fa-solid fa-file-lines"></i>
-                                <span>Laporan PDF Siswa</span>
+                            <button type="button" id="btn-open-student-pdf-studio" onclick="openStudentPdfStudio()" class="inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-[11px] sm:text-xs font-extrabold shadow-sm transition min-w-0">
+                                <i class="fa-solid fa-file-lines shrink-0"></i>
+                                <span class="truncate">Laporan PDF Siswa</span>
                             </button>
-                            <button type="button" id="btn-export-dashboard-pdf" onclick="exportDashboardSummaryPDF()" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-sm transition shrink-0">
-                                <i class="fa-solid fa-file-pdf"></i>
-                                <span>Ekspor Ringkasan PDF</span>
+                            <button type="button" id="btn-export-dashboard-pdf" onclick="exportDashboardSummaryPDF()" class="col-span-2 sm:col-span-1 inline-flex items-center justify-center gap-1.5 sm:gap-2 px-3 sm:px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-[11px] sm:text-xs font-extrabold shadow-sm transition min-w-0">
+                                <i class="fa-solid fa-file-pdf shrink-0"></i>
+                                <span class="truncate">Ekspor Ringkasan PDF</span>
                             </button>
                         </div>
                     </div>
@@ -1834,7 +1834,7 @@
     <script defer src="js/auth-session.js?v=1.2"></script>
     <script defer src="js/rich-editor.js?v=10.2"></script>
     <script defer src="js/task-chat.js?v=10.5"></script>
-    <script defer src="js/guru-core.js?v=10.8"></script>
+    <script defer src="js/guru-core.js?v=10.9"></script>
     <script defer src="js/guru-dashboard-pdf.js?v=10.4"></script>
     <script defer src="js/guru-student-pdf.js?v=1.1"></script>
     <script defer src="js/guru-kelas-penilaian.js?v=10.8"></script>

@@ -1596,8 +1596,8 @@ function renderTeacherNotifPanel() {
         btn.innerText = t.label;
         const active = teacherNotifFilter === t.id;
         btn.className = active
-            ? 'px-2 py-1.5 rounded-lg text-[11px] font-extrabold bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs whitespace-nowrap transition tabular-nums'
-            : 'px-2 py-1.5 rounded-lg text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white whitespace-nowrap transition tabular-nums';
+            ? 'min-w-0 px-1.5 sm:px-2 py-1.5 rounded-lg text-[10.5px] sm:text-[11px] font-extrabold bg-white dark:bg-slate-900 text-slate-900 dark:text-white shadow-xs truncate transition tabular-nums'
+            : 'min-w-0 px-1.5 sm:px-2 py-1.5 rounded-lg text-[10.5px] sm:text-[11px] font-bold text-slate-600 dark:text-slate-300 hover:text-slate-900 dark:hover:text-white truncate transition tabular-nums';
     });
 
     if (summaryEl) {

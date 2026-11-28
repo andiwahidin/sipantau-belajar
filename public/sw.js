@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v30';
+const CACHE_VERSION = 'v31';
 const SHELL_CACHE = `pantaubelajar-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `pantaubelajar-runtime-${CACHE_VERSION}`;
 
@@ -8,7 +8,7 @@ const APP_SHELL_ASSETS = [
   '/siswa.html',
   '/privacy.html',
   '/tailwind.css',
-  '/tailwind.css?v=1.8',
+  '/tailwind.css?v=1.9',
   '/style.css',
   '/style.css?v=10.1',
   '/config.js',
@@ -16,7 +16,7 @@ const APP_SHELL_ASSETS = [
   '/js/auth-session.js?v=1.2',
   '/js/rich-editor.js?v=10.2',
   '/js/task-chat.js?v=10.5',
-  '/js/guru-core.js?v=10.8',
+  '/js/guru-core.js?v=10.9',
   '/js/guru-dashboard-pdf.js?v=10.4',
   '/js/guru-student-pdf.js?v=1.1',
   '/js/guru-kelas-penilaian.js?v=10.8',
