@@ -19,7 +19,7 @@
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=DM+Sans:ital,opsz,wght@0,9..40,400..800;1,9..40,400..700&family=JetBrains+Mono:wght@500;700&family=Plus+Jakarta+Sans:wght@600;700;800&display=swap" />
-    <link rel="stylesheet" href="tailwind.css?v=1.7">
+    <link rel="stylesheet" href="tailwind.css?v=1.8">
     <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/6.4.0/css/all.min.css">
     <link rel="stylesheet" href="style.css?v=10.1">
     <script>
@@ -374,6 +374,10 @@
                             <button type="button" id="btn-open-guru-chat" onclick="toggleGuruAiChat(true)" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-indigo-600 hover:bg-indigo-700 text-white text-xs font-extrabold shadow-sm transition shrink-0">
                                 <i class="fa-solid fa-wand-magic-sparkles"></i>
                                 <span>Tanya Asisten AI</span>
+                            </button>
+                            <button type="button" id="btn-open-student-pdf-studio" onclick="openStudentPdfStudio()" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm transition shrink-0">
+                                <i class="fa-solid fa-file-lines"></i>
+                                <span>Laporan PDF Siswa</span>
                             </button>
                             <button type="button" id="btn-export-dashboard-pdf" onclick="exportDashboardSummaryPDF()" class="inline-flex items-center gap-2 px-3.5 py-2 rounded-xl bg-rose-600 hover:bg-rose-700 text-white text-xs font-extrabold shadow-sm transition shrink-0">
                                 <i class="fa-solid fa-file-pdf"></i>
@@ -1715,6 +1719,96 @@
         </div>
     </div>
 
+    <!-- ==================== MODAL STUDIO LAPORAN PDF CAPAIAN SISWA (KONSULTASI WALI MURID) ==================== -->
+    <div id="modal-student-pdf-studio" class="hidden fixed inset-0 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center z-[110] p-2 sm:p-4">
+        <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-6xl w-full max-h-[94vh] flex flex-col border border-slate-200 dark:border-slate-800 overflow-hidden">
+            <div class="px-4 sm:px-5 py-3.5 border-b border-slate-200 dark:border-slate-800 flex items-center justify-between gap-3 shrink-0">
+                <div class="min-w-0">
+                    <h3 class="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white leading-tight">Studio Laporan PDF Capaian Siswa</h3>
+                    <p class="text-[11px] text-slate-500 dark:text-slate-400 truncate">Pilih desain tampilan, grafik visual, dan catatan konsultasi untuk dibagikan kepada wali murid.</p>
+                </div>
+                <button type="button" onclick="closeStudentPdfStudio()" class="w-9 h-9 rounded-xl bg-slate-100 dark:bg-slate-800 hover:bg-slate-200 dark:hover:bg-slate-700 text-slate-600 dark:text-slate-300 flex items-center justify-center text-sm shrink-0 transition" aria-label="Tutup Studio PDF">✕</button>
+            </div>
+
+            <div class="flex-1 overflow-y-auto grid grid-cols-1 lg:grid-cols-12 min-h-0">
+                <!-- PANEL PENGATURAN KIRI -->
+                <div class="lg:col-span-5 p-4 sm:p-5 space-y-4 border-b lg:border-b-0 lg:border-r border-slate-200 dark:border-slate-800 lg:overflow-y-auto text-xs min-w-0">
+                    <div class="space-y-1.5">
+                        <label for="pdf-studio-student-select" class="block font-extrabold text-slate-700 dark:text-slate-200">Pilih Siswa</label>
+                        <select id="pdf-studio-student-select" onchange="onStudentPdfStudioStudentChange(this.value)" class="w-full min-w-0 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl px-3 py-2.5 text-xs font-bold text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500"></select>
+                    </div>
+
+                    <div class="space-y-2">
+                        <div class="font-extrabold text-slate-700 dark:text-slate-200">Desain Tampilan Laporan (4 Tema)</div>
+                        <div id="pdf-studio-template-grid" class="grid grid-cols-2 gap-2 min-w-0"></div>
+                    </div>
+
+                    <div class="space-y-1.5">
+                        <label for="pdf-studio-school-name" class="block font-extrabold text-slate-700 dark:text-slate-200">Nama Sekolah / Kop Surat <span class="font-normal text-slate-400">(Opsional)</span></label>
+                        <input type="text" id="pdf-studio-school-name" oninput="onStudentPdfStudioOptionChange()" placeholder="Contoh: SMA Negeri 1 Nusantara · Semester Ganjil" class="w-full min-w-0 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500">
+                    </div>
+
+                    <div class="space-y-2">
+                        <div class="font-extrabold text-slate-700 dark:text-slate-200">Grafik &amp; Bagian yang Ditampilkan</div>
+                        <div class="grid grid-cols-1 sm:grid-cols-2 gap-2 text-[11px]">
+                            <label class="flex items-center gap-2 p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 cursor-pointer">
+                                <input type="checkbox" id="pdf-opt-bar" onchange="onStudentPdfStudioOptionChange()" checked class="w-4 h-4 rounded accent-blue-600">
+                                <span class="font-semibold text-slate-700 dark:text-slate-200">Grafik Komponen</span>
+                            </label>
+                            <label class="flex items-center gap-2 p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 cursor-pointer">
+                                <input type="checkbox" id="pdf-opt-att" onchange="onStudentPdfStudioOptionChange()" checked class="w-4 h-4 rounded accent-blue-600">
+                                <span class="font-semibold text-slate-700 dark:text-slate-200">Donat Kehadiran</span>
+                            </label>
+                            <label class="flex items-center gap-2 p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 cursor-pointer">
+                                <input type="checkbox" id="pdf-opt-narrative" onchange="onStudentPdfStudioOptionChange()" checked class="w-4 h-4 rounded accent-blue-600">
+                                <span class="font-semibold text-slate-700 dark:text-slate-200">Kekuatan &amp; Saran</span>
+                            </label>
+                            <label class="flex items-center gap-2 p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 cursor-pointer">
+                                <input type="checkbox" id="pdf-opt-tasks" onchange="onStudentPdfStudioOptionChange()" checked class="w-4 h-4 rounded accent-blue-600">
+                                <span class="font-semibold text-slate-700 dark:text-slate-200">Rincian Semua Tugas</span>
+                            </label>
+                            <label class="sm:col-span-2 flex items-center gap-2 p-2 rounded-xl border border-slate-200 dark:border-slate-700 bg-slate-50/70 dark:bg-slate-800/60 cursor-pointer">
+                                <input type="checkbox" id="pdf-opt-sign" onchange="onStudentPdfStudioOptionChange()" checked class="w-4 h-4 rounded accent-blue-600">
+                                <span class="font-semibold text-slate-700 dark:text-slate-200">Kolom Tanda Tangan Guru &amp; Wali Murid</span>
+                            </label>
+                        </div>
+                    </div>
+
+                    <div class="space-y-1.5">
+                        <div class="flex items-center justify-between gap-2">
+                            <label for="pdf-studio-teacher-note" class="font-extrabold text-slate-700 dark:text-slate-200">Catatan Konsultasi untuk Wali Murid</label>
+                            <button type="button" onclick="fillAutoConsultationNote()" class="text-[11px] font-extrabold text-blue-600 dark:text-blue-400 hover:underline whitespace-nowrap">Isi Saran Otomatis</button>
+                        </div>
+                        <textarea id="pdf-studio-teacher-note" rows="3" oninput="onStudentPdfStudioOptionChange()" placeholder="Tulis pesan pribadi atau rekomendasi bimbingan untuk orang tua..." class="w-full min-w-0 border border-slate-300 dark:border-slate-700 bg-white dark:bg-slate-800 rounded-xl px-3 py-2 text-xs text-slate-900 dark:text-white outline-none focus:ring-2 focus:ring-blue-500 leading-relaxed"></textarea>
+                    </div>
+                </div>
+
+                <!-- PANEL PRATINJAU LANGSUNG KANAN -->
+                <div class="lg:col-span-7 bg-slate-100 dark:bg-slate-950/70 p-4 sm:p-5 lg:overflow-y-auto space-y-2.5 min-w-0">
+                    <div class="flex items-center justify-between gap-2 text-[11px] text-slate-500 dark:text-slate-400">
+                        <span class="font-bold">Pratinjau Langsung Dokumen A4</span>
+                        <span>Format Cetak A4 · Resolusi Tinggi</span>
+                    </div>
+                    <div id="pdf-studio-preview-sheet" class="min-w-0"></div>
+                </div>
+            </div>
+
+            <div class="px-4 sm:px-5 py-3 border-t border-slate-200 dark:border-slate-800 bg-slate-50 dark:bg-slate-900 flex flex-wrap items-center justify-between gap-2.5 shrink-0">
+                <button type="button" id="btn-download-batch-student-pdf" onclick="exportBatchStudentsConsultationPDF()" class="px-3.5 py-2.5 rounded-xl bg-white dark:bg-slate-800 hover:bg-slate-100 dark:hover:bg-slate-700 border border-slate-300 dark:border-slate-700 text-slate-800 dark:text-slate-100 text-xs font-extrabold inline-flex items-center gap-2 transition">
+                    <i class="fa-solid fa-layer-group"></i>
+                    <span>Unduh Semua Siswa (Batch)</span>
+                </button>
+                <div class="flex items-center gap-2">
+                    <button type="button" onclick="closeStudentPdfStudio()" class="px-3.5 py-2.5 rounded-xl bg-slate-200 dark:bg-slate-800 text-slate-700 dark:text-slate-200 text-xs font-bold">Tutup</button>
+                    <button type="button" id="btn-download-single-student-pdf" onclick="exportSingleStudentConsultationPDF()" class="px-4 py-2.5 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-extrabold shadow-sm inline-flex items-center gap-2 transition">
+                        <i class="fa-solid fa-file-arrow-down"></i>
+                        <span>Unduh PDF Siswa Ini</span>
+                    </button>
+                </div>
+            </div>
+        </div>
+    </div>
+
     <!-- ==================== MODAL KONFIRMASI KUSTOM (PENGGANTI WINDOW.CONFIRM) ==================== -->
     <div id="modal-app-confirm" class="hidden fixed inset-0 bg-slate-900/60 backdrop-blur-sm flex items-center justify-center z-[115] p-4">
         <div class="bg-white dark:bg-slate-900 rounded-2xl shadow-2xl max-w-sm w-full border border-slate-200 dark:border-slate-800 overflow-hidden">
@@ -1741,8 +1835,9 @@
     <script defer src="js/rich-editor.js?v=10.2"></script>
     <script defer src="js/task-chat.js?v=10.5"></script>
     <script defer src="js/guru-core.js?v=10.8"></script>
-    <script defer src="js/guru-dashboard-pdf.js?v=10.3"></script>
-    <script defer src="js/guru-kelas-penilaian.js?v=10.7"></script>
+    <script defer src="js/guru-dashboard-pdf.js?v=10.4"></script>
+    <script defer src="js/guru-student-pdf.js?v=1.1"></script>
+    <script defer src="js/guru-kelas-penilaian.js?v=10.8"></script>
     <script defer src="js/guru-quiz.js?v=1.1"></script>
     <script defer src="js/guru-wali.js?v=10.5"></script>
     <script defer src="js/guru-integrations-chat.js?v=10.6"></script>

@@ -2545,6 +2545,9 @@ function appendStudentRaporPage(doc, s, cls, amp) {
 }
 
 async function printStudentRaporPDF(studentId) {
+    if (typeof openStudentPdfStudio === 'function') {
+        return openStudentPdfStudio(studentId);
+    }
     const s = studentsCache.find(x => Number(x.id) === Number(studentId));
     if (!s) return;
     if (!(await ensureJsPdfLoaded())) return;
@@ -2558,6 +2561,11 @@ async function printStudentRaporPDF(studentId) {
 
 async function printAllStudentsRaporPDF() {
     if (!studentsCache.length) return showToast('Belum ada data siswa di kelas ini.', 'error');
+    if (typeof openStudentPdfStudio === 'function') {
+        openStudentPdfStudio(studentsCache[0]?.id);
+        showToast('Pilih desain tampilan lalu klik "Unduh Semua Siswa (Batch)" di bagian bawah studio.', 'info');
+        return;
+    }
     if (!(await ensureJsPdfLoaded())) return;
     const { jsPDF } = window.jspdf;
     const doc = new jsPDF();

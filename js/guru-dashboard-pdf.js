@@ -158,7 +158,11 @@ function renderDashboard() {
                     </span>
                 </td>
                 <td class="p-3 text-center">
-                    <button onclick="switchGuruTab('nilai')" class="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline">Nilai →</button>
+                    <div class="inline-flex items-center justify-center gap-2.5 whitespace-nowrap">
+                        <button type="button" onclick="openStudentPdfStudio(${s.id})" class="text-xs font-bold text-rose-600 dark:text-rose-400 hover:underline">PDF</button>
+                        <span class="text-slate-300 dark:text-slate-700" aria-hidden="true">·</span>
+                        <button type="button" onclick="switchGuruTab('nilai')" class="text-xs font-bold text-blue-600 dark:text-blue-400 hover:underline">Nilai →</button>
+                    </div>
                 </td>
             </tr>
         `;
