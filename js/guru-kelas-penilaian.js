@@ -2001,17 +2001,32 @@ async function saveAssessmentScores() {
     try {
         const rowsToInsert = [];
         const rowsToUpdate = [];
+        const autoApprovedSelects = [];
 
         rows.forEach(tr => {
             const stuId = Number(tr.dataset.scoreStu);
-            const statusVal = tr.querySelector('.sc-status')?.value || 'none';
-            const kumpul = statusVal === 'approved';
+            const stSel = tr.querySelector('.sc-status');
+            let statusVal = stSel?.value || 'none';
             const rawVal = String(tr.querySelector('.sc-nilai')?.value ?? '').trim();
-            const nilai = rawVal !== '' ? Number(rawVal) : null;
+            const nilai = rawVal !== '' && !Number.isNaN(Number(rawVal)) ? Number(rawVal) : null;
             const nama_kelompok = tr.querySelector('.sc-kelompok')?.value.trim() || null;
             const catatan_guru = tr.querySelector('.sc-catatan')?.value.trim() || null;
 
             const existing = scoresCache.find(x => Number(x.assessment_id) === assId && Number(x.student_id) === stuId);
+            const srv = existing ? normalizeServerScoreRowForDiff(existing) : null;
+
+            // Otomatis ubah status menjadi Sudah / Tuntas untuk semua siswa yang nilainya terisi saat Simpan Semua Nilai
+            if (nilai !== null && statusVal !== 'approved') {
+                const explicitlySwitchedToRejected = Boolean(
+                    srv && srv.status !== 'rejected' && statusVal === 'rejected' && srv.nilai === nilai
+                );
+                if (!explicitlySwitchedToRejected) {
+                    statusVal = 'approved';
+                    if (stSel) autoApprovedSelects.push(stSel);
+                }
+            }
+
+            const kumpul = statusVal === 'approved';
             const basePayload = {
                 status_kumpul: kumpul,
                 status_pengajuan: statusVal,
@@ -2027,7 +2042,6 @@ async function saveAssessmentScores() {
                     full: { assessment_id: assId, student_id: stuId, ...basePayload, catatan_guru }
                 });
             } else {
-                const srv = normalizeServerScoreRowForDiff(existing);
                 const isChanged =
                     srv.status !== statusVal ||
                     srv.nilai !== nilai ||
@@ -2098,13 +2112,18 @@ async function saveAssessmentScores() {
             resList.forEach(r => { if (r) updatedRows.push(r); });
         }
 
-        // 3. Sinkronisasi cache memori secara instan (tanpa reload 10 tabel penuh)
+        // 3. Sinkronisasi cache memori & status dropdown di tabel secara instan
         const updatedMap = new Map(updatedRows.map(r => [Number(r.id), r]));
         scoresCache = scoresCache.map(sc => updatedMap.get(Number(sc.id)) || sc);
         insertedRows.forEach(r => {
             const idx = scoresCache.findIndex(x => Number(x.id) === Number(r.id));
             if (idx >= 0) scoresCache[idx] = r;
             else scoresCache.push(r);
+        });
+
+        autoApprovedSelects.forEach(sel => {
+            sel.value = 'approved';
+            applyScoreStatusSelectStyle(sel);
         });
 
         clearLocalDraftSafe(getScoresDraftKey(assId));
@@ -2122,10 +2141,13 @@ async function saveAssessmentScores() {
         const elapsedSec = ((performance.now() - startedAt) / 1000).toFixed(1);
         setSaveStatusText('scores-save-status', `Tersimpan · ${formatShortSaveClock()} (${elapsedSec} dtk)`, 'saved');
 
+        const autoCountNote = autoApprovedSelects.length > 0
+            ? ` · ${autoApprovedSelects.length} status otomatis Sudah/Tuntas`
+            : '';
         if (missingCatatanCol) {
-            showToast(`⚠️ ${totalChanged} nilai tersimpan (${elapsedSec} dtk), namun kolom catatan_guru belum dibuat di Supabase.`, 'info');
+            showToast(`⚠️ ${totalChanged} nilai tersimpan (${elapsedSec} dtk)${autoCountNote}, namun kolom catatan_guru belum dibuat di Supabase.`, 'info');
         } else {
-            showToast(`✅ ${totalChanged} perubahan nilai tersimpan (${elapsedSec} dtk)!`);
+            showToast(`✅ ${totalChanged} perubahan nilai tersimpan (${elapsedSec} dtk)${autoCountNote}!`);
         }
     } catch (err) {
         hasUnsavedScoresDraft = true;

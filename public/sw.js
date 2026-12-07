@@ -1,4 +1,4 @@
-const CACHE_VERSION = 'v32';
+const CACHE_VERSION = 'v33';
 const SHELL_CACHE = `pantaubelajar-shell-${CACHE_VERSION}`;
 const RUNTIME_CACHE = `pantaubelajar-runtime-${CACHE_VERSION}`;
 
@@ -19,7 +19,7 @@ const APP_SHELL_ASSETS = [
   '/js/guru-core.js?v=10.9',
   '/js/guru-dashboard-pdf.js?v=10.4',
   '/js/guru-student-pdf.js?v=1.1',
-  '/js/guru-kelas-penilaian.js?v=10.9',
+  '/js/guru-kelas-penilaian.js?v=10.10',
   '/js/guru-quiz.js?v=1.1',
   '/js/guru-wali.js?v=10.5',
   '/js/guru-integrations-chat.js?v=10.6',
