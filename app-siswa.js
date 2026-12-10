@@ -542,8 +542,6 @@ function setupStudentRealtime() {
             if (!row) return;
             if (row.status_pengajuan === 'rejected') {
                 scheduleStuRefresh('❌ Tugas dikembalikan guru untuk revisi!');
-            } else if (row.nilai !== null && row.nilai !== undefined && row.nilai !== '') {
-                scheduleStuRefresh('📝 Nilai atau feedback tugas diperbarui guru!');
             } else if (row.catatan_guru) {
                 scheduleStuRefresh('💬 Guru menambahkan catatan pada tugas Anda!');
             } else {
@@ -1240,10 +1238,6 @@ function renderStudentTasksTab() {
             </button>`;
         }
 
-        const nilaiBadge = (sc.nilai !== null && sc.nilai !== undefined && sc.nilai !== '')
-            ? `<span class="px-2.5 py-0.5 rounded-full text-[11px] font-extrabold bg-indigo-100 text-indigo-800">Skor Tugas: ${sc.nilai}</span>`
-            : '';
-
         const teacherFeedbackText = (sc.catatan_guru || '').trim();
         const feedbackHtml = (isRejected || teacherFeedbackText)
             ? `<div class="p-3 rounded-xl border text-xs whitespace-pre-line leading-relaxed ${isRejected ? 'bg-rose-50 dark:bg-rose-950/40 border-rose-200 dark:border-rose-800 text-rose-800 dark:text-rose-200' : 'bg-amber-50 dark:bg-amber-950/40 border-amber-200 dark:border-amber-800 text-amber-900 dark:text-amber-200'}">
@@ -1261,7 +1255,6 @@ function renderStudentTasksTab() {
                             <span class="px-2 py-0.5 rounded text-[10px] font-bold bg-slate-200 dark:bg-slate-700 text-slate-700 dark:text-slate-200 uppercase">${escapeHtmlSafe(a.tipe_kerja || 'individu')}</span>
                             ${quizMetaBadge}
                             ${badgeHtml}
-                            ${nilaiBadge}
                             ${deadlineHtml}
                         </div>
                         <h4 class="font-extrabold text-sm sm:text-base text-slate-900 dark:text-white">${escapeHtmlSafe(a.judul)}</h4>
@@ -1297,7 +1290,7 @@ function renderStudentTasksTab() {
                     ${studentItems.map((sf, i) => {
                         if (sf.type === 'quiz_result') {
                             return `<span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-xl bg-purple-50 text-purple-800 border border-purple-200 text-[11px] font-extrabold">
-                                🧩 ${escapeHtmlSafe(sf.name || 'Kuis Selesai')}
+                                🧩 Kuis Selesai Dikirim
                             </span>`;
                         }
                         const isLink = sf.type === 'link' || String(sf.name || '').startsWith('Link:');
